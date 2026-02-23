@@ -1,0 +1,75 @@
+import 'package:flutter/material.dart';
+
+enum SignalQuality { excellent, good, fair, poor, noSignal }
+
+SignalQuality rssiToQuality(int rssi) {
+  if (rssi >= -50) return SignalQuality.excellent;
+  if (rssi >= -60) return SignalQuality.good;
+  if (rssi >= -70) return SignalQuality.fair;
+  if (rssi >= -80) return SignalQuality.poor;
+  return SignalQuality.noSignal;
+}
+
+double rssiToPercentage(int rssi) {
+  final clamped = rssi.clamp(-100, -30);
+  return ((clamped + 100) / 70.0 * 100).clamp(0, 100);
+}
+
+Color qualityColor(SignalQuality quality) {
+  switch (quality) {
+    case SignalQuality.excellent:
+      return const Color(0xFF00C853);
+    case SignalQuality.good:
+      return const Color(0xFF64DD17);
+    case SignalQuality.fair:
+      return const Color(0xFFFF9100);
+    case SignalQuality.poor:
+      return const Color(0xFFFF5252);
+    case SignalQuality.noSignal:
+      return const Color(0xFFBDBDBD);
+  }
+}
+
+String qualityLabel(SignalQuality quality) {
+  switch (quality) {
+    case SignalQuality.excellent:
+      return 'Excellent';
+    case SignalQuality.good:
+      return 'Good';
+    case SignalQuality.fair:
+      return 'Fair';
+    case SignalQuality.poor:
+      return 'Poor';
+    case SignalQuality.noSignal:
+      return 'No Signal';
+  }
+}
+
+String qualityDescription(SignalQuality quality) {
+  switch (quality) {
+    case SignalQuality.excellent:
+      return 'Signal strength is optimal';
+    case SignalQuality.good:
+      return 'Signal strength is good';
+    case SignalQuality.fair:
+      return 'Signal may be unstable';
+    case SignalQuality.poor:
+      return 'Signal is weak';
+    case SignalQuality.noSignal:
+      return 'No WiFi connection detected';
+  }
+}
+
+int frequencyToChannel(int freq) {
+  if (freq >= 2412 && freq <= 2484) return (freq - 2412) ~/ 5 + 1;
+  if (freq >= 5170 && freq <= 5825) return (freq - 5170) ~/ 5 + 34;
+  if (freq >= 5955 && freq <= 7115) return (freq - 5955) ~/ 5 + 1;
+  return -1;
+}
+
+String frequencyToBand(int freq) {
+  if (freq >= 2400 && freq <= 2500) return '2.4 GHz';
+  if (freq >= 5100 && freq <= 5900) return '5 GHz';
+  if (freq >= 5925 && freq <= 7125) return '6 GHz';
+  return 'Unknown';
+}

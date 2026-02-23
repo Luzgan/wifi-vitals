@@ -1,0 +1,367 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../data/services/drift_correction_service.dart';
+import '../providers/heatmap_providers.dart';
+import 'widgets/path_painter.dart';
+
+class RecordingScreen extends ConsumerStatefulWidget {
+  const RecordingScreen({super.key});
+
+  @override
+  ConsumerState<RecordingScreen> createState() => _RecordingScreenState();
+}
+
+class _RecordingScreenState extends ConsumerState<RecordingScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Start recording when screen opens
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(heatmapRecordingProvider.notifier).startRecording();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(heatmapRecordingProvider);
+    final isRecording = state.phase == RecordingPhase.recording;
+    final isPaused = state.phase == RecordingPhase.paused;
+
+    // Distance to start indicator
+    final distToStart =
+        DriftCorrectionService.distanceToStart(state.x, state.y);
+    final nearStart = DriftCorrectionService.isNearStart(state.x, state.y);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F5F7),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // ── Top stats bar ──
+            Container(
+              color: Colors.white,
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      // Back button
+                      GestureDetector(
+                        onTap: () => _onStop(context),
+                        child: const Icon(Icons.close_rounded,
+                            color: Color(0xFF1A1A2E)),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          state.session?.name ?? 'Recording',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF1A1A2E),
+                          ),
+                        ),
+                      ),
+                      // Recording indicator
+                      if (isRecording)
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFFF5252),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      if (isPaused)
+                        const Icon(Icons.pause_rounded,
+                            size: 16, color: Color(0xFFFF9100)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // Stats row
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _StatChip(
+                        label: 'Steps',
+                        value: '${state.stepCount}',
+                      ),
+                      _StatChip(
+                        label: 'Points',
+                        value: '${state.points.length}',
+                      ),
+                      _StatChip(
+                        label: 'Time',
+                        value: _formatDuration(state.elapsed),
+                      ),
+                      _StatChip(
+                        label: 'RSSI',
+                        value: state.currentRssi != null
+                            ? '${state.currentRssi} dBm'
+                            : '--',
+                        valueColor: state.currentRssi != null
+                            ? _rssiColor(state.currentRssi!)
+                            : null,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+
+            // ── Canvas ──
+            Expanded(
+              child: Container(
+                margin: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: const Color(0xFF1A1A2E).withValues(alpha: 0.06),
+                  ),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: CustomPaint(
+                    painter: PathPainter(
+                      points: state.points,
+                      currentX: state.x,
+                      currentY: state.y,
+                      headingDeg: state.headingDeg,
+                      showCurrentPosition: isRecording || isPaused,
+                    ),
+                    size: Size.infinite,
+                  ),
+                ),
+              ),
+            ),
+
+            // ── Compass + floor + distance to start ──
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.explore_rounded,
+                      size: 16,
+                      color: const Color(0xFF1A1A2E).withValues(alpha: 0.4)),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${state.headingDeg.toStringAsFixed(0)}°',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF1A1A2E).withValues(alpha: 0.5),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Icon(Icons.layers_rounded,
+                      size: 16,
+                      color: const Color(0xFF1A1A2E).withValues(alpha: 0.4)),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Floor ${state.floor}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF1A1A2E).withValues(alpha: 0.5),
+                    ),
+                  ),
+                  if (state.points.isNotEmpty) ...[
+                    const SizedBox(width: 16),
+                    Icon(
+                      nearStart
+                          ? Icons.my_location_rounded
+                          : Icons.near_me_rounded,
+                      size: 16,
+                      color: nearStart
+                          ? const Color(0xFF00C853)
+                          : const Color(0xFF1A1A2E).withValues(alpha: 0.4),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${distToStart.toStringAsFixed(1)}m',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: nearStart
+                            ? const Color(0xFF00C853)
+                            : const Color(0xFF1A1A2E).withValues(alpha: 0.5),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // ── Controls ──
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: Row(
+                children: [
+                  // Pause / Resume
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () {
+                        if (isRecording) {
+                          ref
+                              .read(heatmapRecordingProvider.notifier)
+                              .pauseRecording();
+                        } else if (isPaused) {
+                          ref
+                              .read(heatmapRecordingProvider.notifier)
+                              .resumeRecording();
+                        }
+                      },
+                      child: Container(
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: const Color(0xFF0099FF)
+                                .withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            isRecording ? 'Pause' : 'Resume',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0099FF),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  // Stop
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => _onStop(context),
+                      child: Container(
+                        height: 52,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF0099FF), Color(0xFF7C4DFF)],
+                          ),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Center(
+                          child: Text(
+                            'Stop & Save',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _onStop(BuildContext context) async {
+    final notifier = ref.read(heatmapRecordingProvider.notifier);
+    final result = notifier.stopRecording();
+
+    if (result.canLoopClose && context.mounted) {
+      final apply = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Loop Closure'),
+          content: Text(
+            'You ended ${result.distanceToStart.toStringAsFixed(1)}m '
+            'from your starting point.\n\n'
+            'Apply drift correction? This straightens the path by '
+            'distributing the position error evenly across all points.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Skip'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Apply',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
+      );
+
+      if (apply == true) {
+        await notifier.applyLoopClosure();
+      } else {
+        notifier.finalize();
+      }
+    } else {
+      notifier.finalize();
+    }
+
+    // Refresh session list
+    ref.read(heatmapSessionsProvider.notifier).load();
+
+    if (context.mounted) Navigator.of(context).pop();
+  }
+
+  String _formatDuration(Duration d) {
+    final m = d.inMinutes;
+    final s = d.inSeconds % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
+  Color _rssiColor(int rssi) {
+    if (rssi >= -50) return const Color(0xFF00C853);
+    if (rssi >= -65) return const Color(0xFFFF9100);
+    return const Color(0xFFFF5252);
+  }
+}
+
+class _StatChip extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color? valueColor;
+
+  const _StatChip({
+    required this.label,
+    required this.value,
+    this.valueColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: valueColor ?? const Color(0xFF1A1A2E),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w500,
+            color: const Color(0xFF1A1A2E).withValues(alpha: 0.4),
+          ),
+        ),
+      ],
+    );
+  }
+}
