@@ -4,6 +4,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 const _kStepLengthKey = 'heatmap_step_length';
 const _defaultStepLength = 0.7;
 
+/// Whether the user has explicitly calibrated their step length.
+Future<bool> hasCalibrated() async {
+  final prefs = await SharedPreferences.getInstance();
+  return prefs.containsKey(_kStepLengthKey);
+}
+
 /// Read the persisted step length, or return the default.
 Future<double> getStepLength() async {
   final prefs = await SharedPreferences.getInstance();

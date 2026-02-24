@@ -14,6 +14,7 @@ import '../data/models/room_label.dart';
 import '../data/models/wall_segment.dart';
 import '../data/services/idw_service.dart';
 import '../providers/heatmap_providers.dart';
+import 'widgets/floor_card_selector.dart';
 import 'widgets/heatmap_painter.dart';
 import 'widgets/path_painter.dart';
 
@@ -139,6 +140,24 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
           ),
         ),
       );
+    }
+
+    // Precompute per-floor stats for the stacked card selector.
+    final floorStatsMap = <int, FloorStats>{};
+    for (final f in _availableFloors) {
+      final pts = _points.where((p) => p.floor == f).toList();
+      if (pts.isEmpty) {
+        floorStatsMap[f] = const FloorStats(
+            pointCount: 0, avgRssi: 0, minRssi: 0, maxRssi: 0);
+      } else {
+        final rssiVals = pts.map((p) => p.rssi).toList();
+        floorStatsMap[f] = FloorStats(
+          pointCount: pts.length,
+          avgRssi: (rssiVals.reduce((a, b) => a + b) / rssiVals.length).round(),
+          minRssi: rssiVals.reduce((a, b) => a < b ? a : b),
+          maxRssi: rssiVals.reduce((a, b) => a > b ? a : b),
+        );
+      }
     }
 
     final fp = _floorPoints;
@@ -275,42 +294,11 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
                   // Floor selector (if multi-floor)
                   if (_availableFloors.length > 1) ...[
                     const SizedBox(height: 10),
-                    SizedBox(
-                      height: 30,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        children: _availableFloors.map((f) {
-                          final sel = f == _selectedFloor;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: GestureDetector(
-                              onTap: () => _switchFloor(f),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12),
-                                decoration: BoxDecoration(
-                                  color: sel
-                                      ? const Color(0xFF0099FF)
-                                      : const Color(0xFFF5F5F7),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  'Floor $f',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: sel
-                                        ? Colors.white
-                                        : const Color(0xFF1A1A2E)
-                                            .withValues(alpha: 0.4),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
+                    FloorCardSelector(
+                      floors: _availableFloors,
+                      selectedFloor: _selectedFloor,
+                      floorStats: floorStatsMap,
+                      onFloorSelected: _switchFloor,
                     ),
                   ],
                 ],

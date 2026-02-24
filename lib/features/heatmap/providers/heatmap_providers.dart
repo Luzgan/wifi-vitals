@@ -230,7 +230,7 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
         debugPrint('[HEATMAP] Tick error: $e');
       }
 
-      await Future.delayed(const Duration(seconds: 3));
+      await Future.delayed(const Duration(seconds: 1));
     }
   }
 

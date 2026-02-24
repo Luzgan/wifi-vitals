@@ -128,7 +128,14 @@ class HeatmapTab extends ConsumerWidget {
           right: 20,
           bottom: 20,
           child: GestureDetector(
-            onTap: () {
+            onTap: () async {
+              final calibrated = await hasCalibrated();
+              if (!calibrated) {
+                if (!context.mounted) return;
+                final result = await showStepCalibrationSheet(context);
+                if (result == null) return; // user dismissed without calibrating
+              }
+              if (!context.mounted) return;
               Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const RecordingScreen()),
               );
