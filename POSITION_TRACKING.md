@@ -30,9 +30,9 @@ Barometer ──────► Floor Detection ──────────�
 
 **Sampling rate:** `SensorInterval.uiInterval` (~60 Hz on most Android devices)
 
-### Low-Pass Filter
+### Low-Pass Filter (State Tracking Only)
 
-Before peak detection, raw accelerometer magnitude is smoothed with a single-pole IIR filter:
+Raw accelerometer magnitude is smoothed with a single-pole IIR filter, used **only for rising/falling state detection** (not for threshold comparison):
 
 ```
 filtered = alpha × raw + (1 - alpha) × prev_filtered
@@ -40,25 +40,33 @@ filtered = alpha × raw + (1 - alpha) × prev_filtered
 
 | Parameter | Value | Rationale |
 |-----------|-------|-----------|
-| `_lpfAlpha` | 0.3 | At 60 Hz, gives ~3.4 Hz cutoff frequency. Walking produces 1-2 Hz acceleration peaks, while hand jitter is typically 5-20 Hz. The filter preserves step signals while attenuating jitter. |
+| `_lpfAlpha` | 0.3 | At 60 Hz, gives ~3.4 Hz cutoff frequency. Walking produces 1-2 Hz acceleration peaks, while hand jitter is typically 5-20 Hz. The filter smooths jitter-induced state transitions so the rising/falling detector doesn't trigger false peaks. |
 
-### Peak Detection
+> **Design note:** The LPF is deliberately NOT used for threshold comparison. A typical step produces a sharp ~100ms acceleration spike of 2.0–2.5 m/s². With alpha=0.3, the IIR filter attenuates this peak to ~1.5 m/s² — below the 1.8 threshold. Instead, we track the **raw peak magnitude** during each rising phase and compare that against the threshold.
 
-Steps are identified by detecting peaks in the filtered acceleration magnitude:
+### Peak Detection (Dual-Signal Approach)
+
+Steps are identified using two signals in parallel:
+
+- **Filtered magnitude** → determines rising/falling state (smooth, jitter-resistant)
+- **Raw peak magnitude** → compared against threshold (preserves sharp step spikes)
 
 ```
-magnitude = sqrt(x² + y² + z²)    // after low-pass filter
+rawMag = sqrt(x² + y² + z²)          // raw accelerometer magnitude
+filtered = LPF(rawMag)                // smooth for state tracking
+rawPeak = max(rawPeak, rawMag)        // track peak during rising phase
 ```
 
 A step is registered when:
-1. Magnitude was **rising** (increasing frame-to-frame)
-2. Magnitude is now **falling** (decreasing)
-3. The peak value exceeded `_stepThreshold`
+1. Filtered magnitude was **rising** (increasing frame-to-frame)
+2. Filtered magnitude is now **falling** (decreasing) — marks the peak
+3. The **raw peak** during this rising phase exceeded `_stepThreshold`
 4. At least `_stepCooldownMs` have elapsed since the last step
+5. After detection, `rawPeak` resets to 0 for the next cycle
 
 | Parameter | Value | Rationale |
 |-----------|-------|-----------|
-| `_stepThreshold` | 1.8 m/s² | Minimum peak acceleration to count as a step. Empirically tuned — below this, stationary jitter triggers false positives; above it, slow careful steps get missed. |
+| `_stepThreshold` | 1.8 m/s² | Minimum **raw** peak acceleration to count as a step. Empirically tuned — below this, stationary jitter triggers false positives; above it, slow careful steps get missed. |
 | `_stepCooldownMs` | 350 ms | Minimum time between steps. Prevents double-counting from multi-peak step waveforms. Max cadence: ~2.9 steps/sec (fast walking). |
 
 ---

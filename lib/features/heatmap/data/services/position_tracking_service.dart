@@ -56,16 +56,20 @@ class PositionTrackingService {
 
   // ── Step detection state (accelerometer-based) ──
   // We detect steps by looking for peaks in the accelerometer magnitude.
+  // The filtered signal tracks rising/falling state (rejects jitter transitions),
+  // while the RAW peak magnitude is compared against the threshold (preserves
+  // sharp step peaks that the LPF would attenuate).
   static const _stepThreshold = 1.8; // m/s² above gravity-compensated baseline
   static const _stepCooldownMs = 350; // min ms between steps
   int _lastStepMs = 0;
-  double _prevMagnitude = 0;
+  double _prevFilteredMag = 0; // previous filtered magnitude for rising/falling
+  double _rawPeakMag = 0; // maximum raw magnitude during current rising phase
   bool _rising = false;
 
   // ── Low-pass filter on accelerometer magnitude ──
   // Single-pole IIR: filtered = alpha * raw + (1-alpha) * prev
-  // At 60 Hz, alpha 0.3 → ~3.4 Hz cutoff; preserves 1-2 Hz step signal,
-  // attenuates higher-frequency hand jitter.
+  // At 60 Hz, alpha 0.3 → ~3.4 Hz cutoff. Used for smooth rising/falling
+  // state tracking only — NOT for threshold comparison.
   static const _lpfAlpha = 0.3;
   double _filteredMagnitude = 0;
 
@@ -85,7 +89,8 @@ class PositionTrackingService {
     _stepCount = 0;
     _headingRad = 0;
     _lastStepMs = 0;
-    _prevMagnitude = 0;
+    _prevFilteredMag = 0;
+    _rawPeakMag = 0;
     _rising = false;
     _filteredMagnitude = 0;
     _headingFilter.reset();
@@ -125,23 +130,37 @@ class PositionTrackingService {
   void _onAccelEvent(UserAccelerometerEvent event) {
     final rawMag =
         math.sqrt(event.x * event.x + event.y * event.y + event.z * event.z);
+    processAccelSample(rawMag, DateTime.now().millisecondsSinceEpoch);
+  }
 
-    // Low-pass filter to reduce jitter-induced false step detections
+  /// Process a single accelerometer magnitude sample.
+  ///
+  /// Extracted from [_onAccelEvent] for testability. Uses the filtered signal
+  /// for smooth rising/falling state tracking, but compares the raw peak
+  /// against the threshold so sharp step spikes are not attenuated away.
+  @visibleForTesting
+  void processAccelSample(double rawMag, int timestampMs) {
+    // LPF for smooth rising/falling state (rejects jitter state transitions)
     _filteredMagnitude = _lpfAlpha * rawMag + (1 - _lpfAlpha) * _filteredMagnitude;
-    final mag = _filteredMagnitude;
 
-    final now = DateTime.now().millisecondsSinceEpoch;
-
-    // Detect peak: was rising, now falling, above threshold
-    if (_rising && mag < _prevMagnitude && _prevMagnitude > _stepThreshold) {
-      if (now - _lastStepMs > _stepCooldownMs) {
-        _lastStepMs = now;
-        _onStep(now);
+    // Detect peak: filtered was rising, now falling → check if raw peak
+    // exceeded threshold during this rise.
+    if (_rising && _filteredMagnitude < _prevFilteredMag && _rawPeakMag > _stepThreshold) {
+      if (timestampMs - _lastStepMs > _stepCooldownMs) {
+        _lastStepMs = timestampMs;
+        _rawPeakMag = 0;
+        _onStep(timestampMs);
       }
     }
 
-    _rising = mag > _prevMagnitude;
-    _prevMagnitude = mag;
+    // Track rising/falling on filtered signal
+    _rising = _filteredMagnitude > _prevFilteredMag;
+    _prevFilteredMag = _filteredMagnitude;
+
+    // Track the maximum raw magnitude during the current rising phase
+    if (_rising && rawMag > _rawPeakMag) {
+      _rawPeakMag = rawMag;
+    }
   }
 
   void _onStep(int timestampMs) {

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:ui' show Offset;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -122,6 +124,8 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
   final _positionService = PositionTrackingService();
   final _floorService = FloorDetectionService();
 
+  StreamSubscription<Offset>? _positionSub;
+  StreamSubscription<int>? _floorSub;
   Stopwatch? _stopwatch;
   bool _tickRunning = false;
 
@@ -150,8 +154,8 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
     _positionService.start();
     _floorService.start();
 
-    // Listen to position updates
-    _positionService.positionStream.listen((offset) {
+    // Listen to position updates (store subscription for proper cleanup)
+    _positionSub = _positionService.positionStream.listen((offset) {
       if (mounted) {
         state = state.copyWith(
           x: offset.dx,
@@ -163,7 +167,7 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
       }
     });
 
-    _floorService.floorStream.listen((floor) {
+    _floorSub = _floorService.floorStream.listen((floor) {
       if (mounted) {
         state = state.copyWith(floor: floor);
       }
@@ -245,6 +249,10 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
   void pauseRecording() {
     _tickRunning = false;
     _stopwatch?.stop();
+    _positionSub?.cancel();
+    _positionSub = null;
+    _floorSub?.cancel();
+    _floorSub = null;
     _positionService.stop();
     _floorService.stop();
     state = state.copyWith(phase: RecordingPhase.paused);
@@ -253,6 +261,25 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
   void resumeRecording() {
     _positionService.start();
     _floorService.start();
+
+    // Re-subscribe to position and floor streams
+    _positionSub = _positionService.positionStream.listen((offset) {
+      if (mounted) {
+        state = state.copyWith(
+          x: offset.dx,
+          y: offset.dy,
+          stepCount: _positionService.stepCount,
+          headingDeg: _positionService.headingDeg,
+          confidenceRadius: _positionService.confidenceRadius,
+        );
+      }
+    });
+    _floorSub = _floorService.floorStream.listen((floor) {
+      if (mounted) {
+        state = state.copyWith(floor: floor);
+      }
+    });
+
     _stopwatch?.start();
     state = state.copyWith(phase: RecordingPhase.recording);
     _startTicking();
@@ -302,6 +329,8 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
   void dispose() {
     _tickRunning = false;
     _stopwatch?.stop();
+    _positionSub?.cancel();
+    _floorSub?.cancel();
     _positionService.dispose();
     _floorService.dispose();
     super.dispose();
