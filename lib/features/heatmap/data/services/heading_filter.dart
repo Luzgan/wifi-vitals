@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 
 /// Complementary filter fusing gyroscope and compass for heading estimation.
 ///
@@ -15,9 +16,12 @@ class HeadingFilter {
   /// Blend factor: how much to trust gyro (0.97) vs compass (0.03) per update.
   final double alpha;
 
+  static const _significantTurnDeg = 15.0;
+
   double _headingRad = 0;
   int _lastGyroTimestampUs = 0;
   bool _initialized = false;
+  double _prevHeadingDeg = 0;
 
   HeadingFilter({this.alpha = 0.97});
 
@@ -38,6 +42,8 @@ class HeadingFilter {
     if (!_initialized) {
       _headingRad = headingRad;
       _initialized = true;
+      _prevHeadingDeg = headingDeg;
+      debugPrint('[HEATMAP:HEAD] Initialized: ${headingDeg.toStringAsFixed(0)}deg');
       return;
     }
 
@@ -46,6 +52,17 @@ class HeadingFilter {
     final diff = _circularDiff(headingRad, _headingRad);
     _headingRad += (1 - alpha) * diff;
     _normalizeHeading();
+
+    final currentDeg = headingDeg;
+    var turnDelta = currentDeg - _prevHeadingDeg;
+    if (turnDelta > 180) turnDelta -= 360;
+    if (turnDelta < -180) turnDelta += 360;
+    if (turnDelta.abs() >= _significantTurnDeg) {
+      debugPrint(
+          '[HEATMAP:HEAD] Turn: ${_prevHeadingDeg.toStringAsFixed(0)}deg -> '
+          '${currentDeg.toStringAsFixed(0)}deg (compass)');
+      _prevHeadingDeg = currentDeg;
+    }
   }
 
   /// Feed a new gyroscope event.
@@ -62,6 +79,17 @@ class HeadingFilter {
         // Gyro integration: heading += angular_velocity × dt
         _headingRad += yawRadPerSec * dtSec;
         _normalizeHeading();
+
+        final currentDeg = headingDeg;
+        var turnDelta = currentDeg - _prevHeadingDeg;
+        if (turnDelta > 180) turnDelta -= 360;
+        if (turnDelta < -180) turnDelta += 360;
+        if (turnDelta.abs() >= _significantTurnDeg) {
+          debugPrint(
+              '[HEATMAP:HEAD] Turn: ${_prevHeadingDeg.toStringAsFixed(0)}deg -> '
+              '${currentDeg.toStringAsFixed(0)}deg (gyro)');
+          _prevHeadingDeg = currentDeg;
+        }
       }
     }
     _lastGyroTimestampUs = timestampUs;
@@ -94,5 +122,6 @@ class HeadingFilter {
     _headingRad = 0;
     _lastGyroTimestampUs = 0;
     _initialized = false;
+    _prevHeadingDeg = 0;
   }
 }

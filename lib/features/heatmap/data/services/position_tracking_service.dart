@@ -83,6 +83,13 @@ class PositionTrackingService {
   // ── Drift estimation & revisit correction ──
   final _driftEstimator = DriftEstimator();
 
+  // ── Diagnostic logging state ──
+  int _accelSampleCount = 0;
+  int _peakCount = 0;
+  double _maxRawInWindow = 0;
+  double _maxFilteredInWindow = 0;
+  int _lastSummaryMs = 0;
+
   void start() {
     _x = 0;
     _y = 0;
@@ -96,6 +103,11 @@ class PositionTrackingService {
     _headingFilter.reset();
     _validator.reset();
     _driftEstimator.reset();
+    _accelSampleCount = 0;
+    _peakCount = 0;
+    _maxRawInWindow = 0;
+    _maxFilteredInWindow = 0;
+    _lastSummaryMs = 0;
 
     // Compass feeds the complementary filter (low-frequency correction)
     _compassSub = FlutterCompass.events?.listen((event) {
@@ -125,6 +137,12 @@ class PositionTrackingService {
 
     _positionController.add(Offset(_x, _y));
     _stepController.add(_stepCount);
+
+    debugPrint(
+        '[HEATMAP:ACCEL] Recording started: '
+        'stepLength=${stepLength.toStringAsFixed(2)}m '
+        'threshold=$_stepThreshold cooldown=${_stepCooldownMs}ms '
+        'lpfAlpha=$_lpfAlpha');
   }
 
   void _onAccelEvent(UserAccelerometerEvent event) {
@@ -143,14 +161,44 @@ class PositionTrackingService {
     // LPF for smooth rising/falling state (rejects jitter state transitions)
     _filteredMagnitude = _lpfAlpha * rawMag + (1 - _lpfAlpha) * _filteredMagnitude;
 
+    // Diagnostic tracking
+    _accelSampleCount++;
+    if (rawMag > _maxRawInWindow) _maxRawInWindow = rawMag;
+    if (_filteredMagnitude > _maxFilteredInWindow) {
+      _maxFilteredInWindow = _filteredMagnitude;
+    }
+
     // Detect peak: filtered was rising, now falling → check if raw peak
     // exceeded threshold during this rise.
     if (_rising && _filteredMagnitude < _prevFilteredMag && _rawPeakMag > _stepThreshold) {
-      if (timestampMs - _lastStepMs > _stepCooldownMs) {
+      final elapsed = timestampMs - _lastStepMs;
+      if (elapsed > _stepCooldownMs) {
+        debugPrint(
+            '[HEATMAP:ACCEL] Peak accepted: '
+            'rawPeak=${_rawPeakMag.toStringAsFixed(2)} '
+            'filtered=${_prevFilteredMag.toStringAsFixed(2)} '
+            'elapsed=${elapsed}ms');
+        _peakCount++;
         _lastStepMs = timestampMs;
         _rawPeakMag = 0;
         _onStep(timestampMs);
+      } else {
+        debugPrint(
+            '[HEATMAP:ACCEL] Peak rejected (cooldown): '
+            'rawPeak=${_rawPeakMag.toStringAsFixed(2)} '
+            'elapsed=${elapsed}ms < ${_stepCooldownMs}ms');
       }
+    }
+
+    // Near-miss: filtered was rising, now falling, raw peak was close but
+    // didn't reach threshold
+    if (_rising && _filteredMagnitude < _prevFilteredMag &&
+        _rawPeakMag > 1.5 && _rawPeakMag <= _stepThreshold) {
+      debugPrint(
+          '[HEATMAP:ACCEL] Near-miss peak: '
+          'rawPeak=${_rawPeakMag.toStringAsFixed(2)} '
+          'threshold=$_stepThreshold '
+          '(missed by ${(_stepThreshold - _rawPeakMag).toStringAsFixed(2)})');
     }
 
     // Track rising/falling on filtered signal
@@ -161,13 +209,28 @@ class PositionTrackingService {
     if (_rising && rawMag > _rawPeakMag) {
       _rawPeakMag = rawMag;
     }
+
+    // 2-second summary
+    if (_lastSummaryMs == 0) _lastSummaryMs = timestampMs;
+    if (timestampMs - _lastSummaryMs >= 2000) {
+      debugPrint(
+          '[HEATMAP:ACCEL] 2s summary: '
+          'samples=$_accelSampleCount peaks=$_peakCount '
+          'maxRaw=${_maxRawInWindow.toStringAsFixed(2)} '
+          'maxFiltered=${_maxFilteredInWindow.toStringAsFixed(2)} '
+          'threshold=$_stepThreshold totalSteps=$_stepCount');
+      _accelSampleCount = 0;
+      _peakCount = 0;
+      _maxRawInWindow = 0;
+      _maxFilteredInWindow = 0;
+      _lastSummaryMs = timestampMs;
+    }
   }
 
   void _onStep(int timestampMs) {
     // Validate step against speed/distance boundaries
     final validatedLength = _validator.validateStep(stepLength, timestampMs);
     if (validatedLength == null) {
-      debugPrint('[HEATMAP] Step rejected by validator');
       return;
     }
 
@@ -188,8 +251,8 @@ class PositionTrackingService {
       _x += correction.dx;
       _y += correction.dy;
       debugPrint(
-          '[HEATMAP] Revisit correction: '
-          '(${correction.dx.toStringAsFixed(2)}, ${correction.dy.toStringAsFixed(2)})  '
+          '[HEATMAP:ACCEL] Revisit correction: '
+          '(${correction.dx.toStringAsFixed(2)}, ${correction.dy.toStringAsFixed(2)}) '
           'confidence=${confidenceRadius.toStringAsFixed(1)}m');
     }
 
@@ -197,9 +260,11 @@ class PositionTrackingService {
     _stepController.add(_stepCount);
 
     debugPrint(
-        '[HEATMAP] Step #$_stepCount  heading=${headingDeg.toStringAsFixed(0)}°  '
-        'pos=(${_x.toStringAsFixed(2)}, ${_y.toStringAsFixed(2)})  '
-        'confidence=±${confidenceRadius.toStringAsFixed(1)}m');
+        '[HEATMAP:ACCEL] Step #$_stepCount '
+        'heading=${headingDeg.toStringAsFixed(0)}deg '
+        'pos=(${_x.toStringAsFixed(2)}, ${_y.toStringAsFixed(2)}) '
+        'stepLen=${validatedLength.toStringAsFixed(2)}m '
+        'confidence=\u00b1${confidenceRadius.toStringAsFixed(1)}m');
   }
 
   void stop() {

@@ -26,6 +26,10 @@ class FloorDetectionService {
   double _smoothedPressure = 0;
   bool _smoothedInitialized = false;
 
+  // Diagnostic logging state
+  int _sampleCount = 0;
+  int _lastPeriodicLogMs = 0;
+
   StreamSubscription<BarometerEvent>? _barometerSub;
   final _floorController = StreamController<int>.broadcast();
 
@@ -42,6 +46,8 @@ class FloorDetectionService {
     _pendingStartMs = 0;
     _smoothedPressure = 0;
     _smoothedInitialized = false;
+    _sampleCount = 0;
+    _lastPeriodicLogMs = 0;
 
     _barometerSub = barometerEventStream(
       samplingPeriod: const Duration(milliseconds: 500),
@@ -66,10 +72,13 @@ class FloorDetectionService {
           _pressureEmaAlpha * pressure + (1 - _pressureEmaAlpha) * _smoothedPressure;
     }
 
+    _sampleCount++;
+
     if (_baselinePressure == null) {
       _baselinePressure = _smoothedPressure;
       debugPrint(
-          '[HEATMAP] Barometer baseline: ${_smoothedPressure.toStringAsFixed(2)} hPa');
+          '[HEATMAP:FLOOR] Barometer baseline: '
+          '${_smoothedPressure.toStringAsFixed(2)} hPa');
       return;
     }
 
@@ -81,16 +90,45 @@ class FloorDetectionService {
     final now = timestampMs ?? DateTime.now().millisecondsSinceEpoch;
 
     if (estimatedFloor != _pendingFloor) {
+      final prevPending = _pendingFloor;
       _pendingFloor = estimatedFloor;
       _pendingStartMs = now;
-    } else if (estimatedFloor != _currentFloor &&
-        now - _pendingStartMs > _sustainedMs) {
-      _currentFloor = estimatedFloor;
-      _floorController.add(_currentFloor);
       debugPrint(
-          '[HEATMAP] Floor changed to $_currentFloor  '
-          '(smoothed=${_smoothedPressure.toStringAsFixed(2)} hPa, '
-          'Δ=${delta.toStringAsFixed(3)} hPa)');
+          '[HEATMAP:FLOOR] Pending floor change: $prevPending -> $estimatedFloor '
+          'delta=${delta.toStringAsFixed(3)} hPa '
+          'smoothed=${_smoothedPressure.toStringAsFixed(2)} '
+          'raw=${pressure.toStringAsFixed(2)} '
+          'baseline=${_baselinePressure!.toStringAsFixed(2)}');
+    } else if (estimatedFloor != _currentFloor) {
+      final heldMs = now - _pendingStartMs;
+      if (heldMs > _sustainedMs) {
+        _currentFloor = estimatedFloor;
+        _floorController.add(_currentFloor);
+        debugPrint(
+            '[HEATMAP:FLOOR] *** Floor confirmed: $_currentFloor *** '
+            'delta=${delta.toStringAsFixed(3)} hPa '
+            'debounce=${heldMs}ms');
+      } else if (heldMs > 500 && heldMs % 500 < 600) {
+        // Log debounce progress roughly every 500ms
+        debugPrint(
+            '[HEATMAP:FLOOR] Debounce: pending=$_pendingFloor '
+            'held=${heldMs}ms/${_sustainedMs}ms '
+            'delta=${delta.toStringAsFixed(3)} hPa');
+      }
+    }
+
+    // 5-second periodic status
+    if (_lastPeriodicLogMs == 0) _lastPeriodicLogMs = now;
+    if (now - _lastPeriodicLogMs >= 5000) {
+      debugPrint(
+          '[HEATMAP:FLOOR] Status: floor=$_currentFloor '
+          'pending=$_pendingFloor '
+          'smoothed=${_smoothedPressure.toStringAsFixed(2)} '
+          'raw=${pressure.toStringAsFixed(2)} '
+          'delta=${delta.toStringAsFixed(3)} '
+          'estFloor=$estimatedFloor samples=$_sampleCount');
+      _sampleCount = 0;
+      _lastPeriodicLogMs = now;
     }
   }
 

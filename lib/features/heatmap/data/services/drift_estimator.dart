@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' show Offset;
+import 'package:flutter/foundation.dart';
 
 /// Estimates position drift in real-time and provides corrections when the
 /// user revisits a previously walked location.
@@ -31,8 +32,11 @@ class DriftEstimator {
   /// 2% is conservative for filtered pedestrian dead reckoning.
   static const _errorPerMeter = 0.02;
 
+  static const _milestones = [2.0, 5.0, 10.0, 20.0];
+
   final List<_VisitedPoint> _visited = [];
   double _totalDistance = 0;
+  double _lastMilestone = 0;
 
   /// Current confidence radius in meters.
   /// Position is estimated to be within this radius of the true position.
@@ -41,6 +45,17 @@ class DriftEstimator {
   /// Record that a step of [stepLength] meters was taken.
   void addStep(double stepLength) {
     _totalDistance += stepLength;
+
+    final radius = confidenceRadius;
+    for (final m in _milestones) {
+      if (radius >= m && _lastMilestone < m) {
+        debugPrint(
+            '[HEATMAP:DRIFT] Confidence reached ${m.toStringAsFixed(0)}m '
+            'totalDist=${_totalDistance.toStringAsFixed(0)}m');
+        _lastMilestone = m;
+        break;
+      }
+    }
   }
 
   /// Record a position at a given step index for future revisit detection.
@@ -75,8 +90,18 @@ class DriftEstimator {
 
         // Partially reset distance accumulator (confidence shrinks)
         _totalDistance *= 0.5;
+        _lastMilestone = confidenceRadius;
 
         return Offset(correctionX, correctionY);
+      }
+
+      // Near-miss: within 2× threshold but outside threshold
+      if (dist >= revisitThresholdMeters &&
+          dist < revisitThresholdMeters * 2) {
+        debugPrint(
+            '[HEATMAP:DRIFT] Near-miss revisit: '
+            'dist=${dist.toStringAsFixed(2)}m '
+            'threshold=${revisitThresholdMeters.toStringAsFixed(1)}m');
       }
     }
     return null;
@@ -86,6 +111,7 @@ class DriftEstimator {
   void reset() {
     _visited.clear();
     _totalDistance = 0;
+    _lastMilestone = 0;
   }
 }
 

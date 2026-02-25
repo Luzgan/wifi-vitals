@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Validates individual steps against physiological walking constraints.
 ///
 /// Rejects steps that are physically impossible (too fast, too long) to
@@ -38,8 +40,12 @@ class StepValidator {
   /// step should be rejected entirely.
   double? validateStep(double proposedStepLength, int timestampMs) {
     // 1. Absolute step length clamp
+    final original = proposedStepLength;
     if (proposedStepLength > maxStepLength) {
       proposedStepLength = maxStepLength;
+      debugPrint(
+          '[HEATMAP:STEP] Clamped: ${original.toStringAsFixed(2)}m -> '
+          '${proposedStepLength.toStringAsFixed(2)}m');
     }
 
     // 2. Minimum interval check — reject rapid-fire false detections
@@ -47,6 +53,9 @@ class StepValidator {
       final elapsed = timestampMs - _recentStepTimestamps.last;
       if (elapsed < minStepIntervalMs) {
         _rejectedCount++;
+        debugPrint(
+            '[HEATMAP:STEP] Rejected (interval): '
+            'elapsed=${elapsed}ms < min=${minStepIntervalMs}ms');
         return null;
       }
     }
@@ -67,11 +76,20 @@ class StepValidator {
         if (speedMps > maxSpeed) {
           _rejectedCount++;
           _recentStepTimestamps.removeLast();
+          debugPrint(
+              '[HEATMAP:STEP] Rejected (speed): '
+              'speed=${speedMps.toStringAsFixed(2)} m/s > '
+              'max=${maxSpeed.toStringAsFixed(1)} m/s '
+              'window=$stepsInWindow steps over ${windowMs}ms');
           return null;
         }
       }
     }
 
+    debugPrint(
+        '[HEATMAP:STEP] Accepted: '
+        'len=${proposedStepLength.toStringAsFixed(2)}m '
+        'windowSteps=${_recentStepTimestamps.length}');
     return proposedStepLength;
   }
 
