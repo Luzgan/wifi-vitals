@@ -266,18 +266,35 @@ Detects floor changes via barometric pressure sensor.
 
 **Physical basis:** Atmospheric pressure decreases ~0.36 hPa per floor (~3 meters altitude).
 
-### Algorithm
+### Pressure EMA Smoothing
 
-1. Record baseline pressure on start
-2. On each barometer event (every 500ms), compute delta from baseline
-3. Estimate floor: `round(delta / threshold)`
-4. If estimated floor differs from current, start a timer
-5. If new floor is sustained for `_sustainedMs`, confirm floor change
+Raw barometric readings are smoothed with an Exponential Moving Average (EMA) before floor estimation. This prevents noise-induced oscillation from resetting the debounce timer during stair transitions.
+
+```
+smoothed = alpha × raw + (1 - alpha) × prev_smoothed
+```
+
+| Parameter | Value | Rationale |
+|-----------|-------|-----------|
+| `_pressureEmaAlpha` | 0.3 | At 2 Hz sampling, gives a time constant of ~1.2 seconds. Fast enough to respond to real floor changes (which take 3-5 seconds on stairs) while filtering ±0.05–0.1 hPa barometric noise that would otherwise cause the estimated floor to oscillate between values. |
+
+> **Why EMA is needed:** Without smoothing, walking down stairs produces gradually changing raw pressure readings that oscillate around the floor threshold boundary. Each oscillation resets the 2-second debounce timer, preventing the floor change from ever being confirmed. The EMA produces a clean, monotonic transition that lets the debounce complete reliably.
+
+The baseline pressure is also captured from the smoothed value (not the first raw reading), improving baseline accuracy.
+
+### Floor Estimation Algorithm
+
+1. Smooth each pressure reading with EMA
+2. Record baseline from first smoothed pressure
+3. On each reading, compute delta from baseline
+4. Estimate floor: `round(delta / threshold)`
+5. If estimated floor differs from pending, start a new timer
+6. If new floor is sustained for `_sustainedMs`, confirm floor change
 
 | Parameter | Value | Rationale |
 |-----------|-------|-----------|
 | `_floorThresholdHpa` | 0.3 hPa | Pressure change per floor. Slightly below actual (~0.36 hPa) to detect partial floor changes reliably. |
-| `_sustainedMs` | 2000 ms | Debounce: floor must be sustained for 2 seconds. Prevents false changes from door openings, HVAC pressure changes, or sensor noise. |
+| `_sustainedMs` | 2000 ms | Debounce: floor must be sustained for 2 seconds. Prevents false changes from door openings, HVAC pressure changes, or residual sensor noise after EMA. |
 | Sampling period | 500 ms | Barometer polling rate. Floor changes are slow events; 2 Hz sampling is more than sufficient. |
 
 ---
@@ -299,6 +316,21 @@ Every 1 second:
 **File:** `lib/features/heatmap/providers/heatmap_providers.dart`
 
 Position updates are event-driven (emitted on each step), while measurements are time-driven (every 1 second). This means multiple steps may occur between measurement ticks, or zero steps if the user is stationary.
+
+### Recording Map Viewport
+
+During recording, the map is always centered on the user's current position. Zoom level adapts automatically to keep all recorded points visible:
+
+```
+maxDist = max(2.0, max distance from current position to any point)
+margin = max(2.0, maxDist × 0.15)    // proportional margins
+visibleRange = maxDist + margin
+scale = min(canvasWidth, canvasHeight) / 2 / visibleRange
+```
+
+The 15% proportional margin ensures distant points don't sit at the very edge of the canvas. The 2m minimum range prevents over-zooming when stationary or with few nearby points.
+
+**File:** `lib/features/heatmap/presentation/widgets/path_painter.dart`
 
 ---
 
@@ -324,6 +356,7 @@ Position updates are event-driven (emitted on each step), while measurements are
 | **Drift Estimator** | sample interval | 5 | steps |
 | **Loop Closure** | `loopClosureThreshold` | 2.5 | m |
 | **Floor Detection** | `_floorThresholdHpa` | 0.3 | hPa |
+| **Floor Detection** | `_pressureEmaAlpha` | 0.3 | — |
 | **Floor Detection** | `_sustainedMs` | 2000 | ms |
 | **Floor Detection** | sampling period | 500 | ms |
 | **Tick Loop** | interval | 1 | s |

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../data/models/heatmap_point.dart';
 
@@ -35,37 +36,16 @@ class PathPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (points.isEmpty && !showCurrentPosition) return;
 
-    // Compute bounds of all points + current position
-    var minX = currentX, maxX = currentX, minY = currentY, maxY = currentY;
-    for (final p in points) {
-      minX = math.min(minX, p.x);
-      maxX = math.max(maxX, p.x);
-      minY = math.min(minY, p.y);
-      maxY = math.max(maxY, p.y);
-    }
-
-    // Add padding (2 meters on each side)
-    const padding = 2.0;
-    minX -= padding;
-    maxX += padding;
-    minY -= padding;
-    maxY += padding;
-
-    final rangeX = maxX - minX;
-    final rangeY = maxY - minY;
-    if (rangeX <= 0 && rangeY <= 0) {
-      // Only one point — use a default scale
-      scale = size.width / 10; // 10 meters across
-      offsetX = size.width / 2;
-      offsetY = size.height / 2;
-    } else {
-      // Fit to canvas maintaining aspect ratio
-      final scaleX = rangeX > 0 ? size.width / rangeX : double.infinity;
-      final scaleY = rangeY > 0 ? size.height / rangeY : double.infinity;
-      scale = math.min(scaleX, scaleY);
-      offsetX = (size.width - rangeX * scale) / 2 - minX * scale;
-      offsetY = (size.height - rangeY * scale) / 2 - minY * scale;
-    }
+    // Compute viewport centered on current position
+    final vp = computeViewport(
+      size: size,
+      points: points,
+      currentX: currentX,
+      currentY: currentY,
+    );
+    scale = vp.scale;
+    offsetX = vp.offsetX;
+    offsetY = vp.offsetY;
 
     // Draw path segments
     for (var i = 1; i < points.length; i++) {
@@ -173,6 +153,43 @@ class PathPainter extends CustomPainter {
           ..strokeWidth = 2,
       );
     }
+  }
+
+  /// Compute viewport transform: center on (currentX, currentY) with zoom
+  /// that keeps all points visible plus proportional margins.
+  @visibleForTesting
+  static ({double scale, double offsetX, double offsetY}) computeViewport({
+    required Size size,
+    required List<HeatmapPoint> points,
+    required double currentX,
+    required double currentY,
+  }) {
+    // 1. Find max distance from current position to any recorded point
+    double maxDist = 2.0; // minimum visible range (meters)
+    for (final p in points) {
+      final dx = p.x - currentX;
+      final dy = p.y - currentY;
+      final dist = math.sqrt(dx * dx + dy * dy);
+      maxDist = math.max(maxDist, dist);
+    }
+
+    // 2. Add proportional margin (grows with distance)
+    final margin = math.max(2.0, maxDist * 0.15);
+    final visibleRange = maxDist + margin;
+
+    // 3. Scale: fit visibleRange into half the smallest canvas dimension
+    final halfSize = math.min(size.width, size.height) / 2;
+    final s = halfSize / visibleRange;
+
+    // 4. Center on current position
+    //    _toCanvas uses: Offset(x * scale + offsetX, -y * scale + offsetY)
+    //    We want currentX → size.width/2 and currentY → size.height/2:
+    //      currentX * s + offX = size.width / 2
+    //      -currentY * s + offY = size.height / 2
+    final offX = size.width / 2 - currentX * s;
+    final offY = size.height / 2 + currentY * s;
+
+    return (scale: s, offsetX: offX, offsetY: offY);
   }
 
   Offset _toCanvas(double x, double y) {
