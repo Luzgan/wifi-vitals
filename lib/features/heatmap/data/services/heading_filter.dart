@@ -41,6 +41,7 @@ class HeadingFilter {
   void updateCompass(double headingRad) {
     if (!_initialized) {
       _headingRad = headingRad;
+      _normalizeHeading();
       _initialized = true;
       _prevHeadingDeg = headingDeg;
       debugPrint('[HEATMAP:HEAD] Initialized: ${headingDeg.toStringAsFixed(0)}deg');

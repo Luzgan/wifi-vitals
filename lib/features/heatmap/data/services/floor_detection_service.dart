@@ -51,7 +51,12 @@ class FloorDetectionService {
 
     _barometerSub = barometerEventStream(
       samplingPeriod: const Duration(milliseconds: 500),
-    ).listen((event) => processPressureSample(event.pressure));
+    ).listen(
+      (event) => processPressureSample(event.pressure),
+      onError: (error) {
+        debugPrint('[HEATMAP:FLOOR] Barometer unavailable: $error');
+      },
+    );
 
     _floorController.add(0);
   }

@@ -122,9 +122,10 @@ class PositionTrackingService {
     _gyroSub = gyroscopeEventStream(
       samplingPeriod: SensorInterval.uiInterval,
     ).listen((event) {
-      // event.z = rotation around vertical axis (yaw) for upright phone
+      // Android gyro z: positive = counterclockwise (right-hand rule).
+      // Our heading: clockwise = positive. Negate to match.
       _headingFilter.updateGyro(
-        event.z,
+        -event.z,
         DateTime.now().microsecondsSinceEpoch,
       );
       _headingRad = _headingFilter.headingRad;
