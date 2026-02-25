@@ -69,6 +69,10 @@ lib/
 - Deploy to Samsung A36 via wireless debugging: `flutter install -d adb-RZCY60NM7LT-1xaUZ3._adb-tls-connect._tcp`
 - Device is typically already connected; run `flutter devices` to verify
 
+### Project Tracking
+- This project is tracked in life_manager MCP as "WiFi Vitals" (id: `proj_40d97f05`)
+- After completing a feature or significant change, update the life_manager project description to reflect the current state of the app
+
 ### Security
 - Flag any potential security risks (command injection, data exposure, insecure storage, etc.)
 - WiFi data (SSID, BSSID) can be sensitive — never log or expose it to external services
