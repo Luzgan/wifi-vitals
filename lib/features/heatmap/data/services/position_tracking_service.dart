@@ -4,11 +4,20 @@ import 'dart:ui' show Offset;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:sensors_plus/sensors_plus.dart';
+import 'drift_estimator.dart';
+import 'heading_filter.dart';
+import 'step_validator.dart';
 
 /// Tracks user position via dead reckoning: step detection + compass heading.
 ///
 /// Each detected step moves the position by [stepLength] meters in the
 /// current compass heading direction.
+///
+/// Applies several filters for accuracy:
+/// - Low-pass filter on accelerometer magnitude (reduces false step detections)
+/// - Complementary filter fusing gyroscope + compass for heading (reduces zigzag)
+/// - Step validation via [StepValidator] (rejects physically impossible steps)
+/// - Real-time drift estimation via [DriftEstimator] (revisit correction)
 class PositionTrackingService {
   double _x = 0;
   double _y = 0;
@@ -18,6 +27,7 @@ class PositionTrackingService {
 
   StreamSubscription<CompassEvent>? _compassSub;
   StreamSubscription<UserAccelerometerEvent>? _accelSub;
+  StreamSubscription<GyroscopeEvent>? _gyroSub;
 
   final _positionController = StreamController<Offset>.broadcast();
   final _stepController = StreamController<int>.broadcast();
@@ -37,6 +47,11 @@ class PositionTrackingService {
   /// Total steps detected.
   int get stepCount => _stepCount;
 
+  /// Estimated confidence radius in meters.
+  /// Position is within this radius of the true location (grows with distance,
+  /// shrinks when a revisit correction is applied).
+  double get confidenceRadius => _driftEstimator.confidenceRadius;
+
   PositionTrackingService({this.stepLength = 0.7});
 
   // ── Step detection state (accelerometer-based) ──
@@ -47,6 +62,23 @@ class PositionTrackingService {
   double _prevMagnitude = 0;
   bool _rising = false;
 
+  // ── Low-pass filter on accelerometer magnitude ──
+  // Single-pole IIR: filtered = alpha * raw + (1-alpha) * prev
+  // At 60 Hz, alpha 0.3 → ~3.4 Hz cutoff; preserves 1-2 Hz step signal,
+  // attenuates higher-frequency hand jitter.
+  static const _lpfAlpha = 0.3;
+  double _filteredMagnitude = 0;
+
+  // ── Complementary filter: gyroscope + compass ──
+  // Gyro provides accurate short-term heading; compass corrects long-term drift.
+  final _headingFilter = HeadingFilter();
+
+  // ── Step validation ──
+  final _validator = StepValidator();
+
+  // ── Drift estimation & revisit correction ──
+  final _driftEstimator = DriftEstimator();
+
   void start() {
     _x = 0;
     _y = 0;
@@ -55,12 +87,30 @@ class PositionTrackingService {
     _lastStepMs = 0;
     _prevMagnitude = 0;
     _rising = false;
+    _filteredMagnitude = 0;
+    _headingFilter.reset();
+    _validator.reset();
+    _driftEstimator.reset();
 
-    // Compass heading
+    // Compass feeds the complementary filter (low-frequency correction)
     _compassSub = FlutterCompass.events?.listen((event) {
       if (event.heading != null) {
-        _headingRad = event.heading! * math.pi / 180;
+        final rawRad = event.heading! * math.pi / 180;
+        _headingFilter.updateCompass(rawRad);
+        _headingRad = _headingFilter.headingRad;
       }
+    });
+
+    // Gyroscope feeds the complementary filter (high-frequency tracking)
+    _gyroSub = gyroscopeEventStream(
+      samplingPeriod: SensorInterval.uiInterval,
+    ).listen((event) {
+      // event.z = rotation around vertical axis (yaw) for upright phone
+      _headingFilter.updateGyro(
+        event.z,
+        DateTime.now().microsecondsSinceEpoch,
+      );
+      _headingRad = _headingFilter.headingRad;
     });
 
     // Step detection via user accelerometer (gravity removed)
@@ -73,8 +123,12 @@ class PositionTrackingService {
   }
 
   void _onAccelEvent(UserAccelerometerEvent event) {
-    final mag =
+    final rawMag =
         math.sqrt(event.x * event.x + event.y * event.y + event.z * event.z);
+
+    // Low-pass filter to reduce jitter-induced false step detections
+    _filteredMagnitude = _lpfAlpha * rawMag + (1 - _lpfAlpha) * _filteredMagnitude;
+    final mag = _filteredMagnitude;
 
     final now = DateTime.now().millisecondsSinceEpoch;
 
@@ -82,7 +136,7 @@ class PositionTrackingService {
     if (_rising && mag < _prevMagnitude && _prevMagnitude > _stepThreshold) {
       if (now - _lastStepMs > _stepCooldownMs) {
         _lastStepMs = now;
-        _onStep();
+        _onStep(now);
       }
     }
 
@@ -90,21 +144,43 @@ class PositionTrackingService {
     _prevMagnitude = mag;
   }
 
-  void _onStep() {
+  void _onStep(int timestampMs) {
+    // Validate step against speed/distance boundaries
+    final validatedLength = _validator.validateStep(stepLength, timestampMs);
+    if (validatedLength == null) {
+      debugPrint('[HEATMAP] Step rejected by validator');
+      return;
+    }
+
     _stepCount++;
 
     // Move position in the compass heading direction.
     // Heading: 0° = north (+y), 90° = east (+x).
     // In our coordinate system: x = east, y = north.
-    _x += stepLength * math.sin(_headingRad);
-    _y += stepLength * math.cos(_headingRad);
+    _x += validatedLength * math.sin(_headingRad);
+    _y += validatedLength * math.cos(_headingRad);
+
+    // Track drift and check for revisit correction
+    _driftEstimator.addStep(validatedLength);
+    _driftEstimator.recordPosition(_stepCount, _x, _y);
+
+    final correction = _driftEstimator.checkRevisit(_stepCount, _x, _y);
+    if (correction != null) {
+      _x += correction.dx;
+      _y += correction.dy;
+      debugPrint(
+          '[HEATMAP] Revisit correction: '
+          '(${correction.dx.toStringAsFixed(2)}, ${correction.dy.toStringAsFixed(2)})  '
+          'confidence=${confidenceRadius.toStringAsFixed(1)}m');
+    }
 
     _positionController.add(Offset(_x, _y));
     _stepController.add(_stepCount);
 
     debugPrint(
         '[HEATMAP] Step #$_stepCount  heading=${headingDeg.toStringAsFixed(0)}°  '
-        'pos=(${_x.toStringAsFixed(2)}, ${_y.toStringAsFixed(2)})');
+        'pos=(${_x.toStringAsFixed(2)}, ${_y.toStringAsFixed(2)})  '
+        'confidence=±${confidenceRadius.toStringAsFixed(1)}m');
   }
 
   void stop() {
@@ -112,6 +188,8 @@ class PositionTrackingService {
     _compassSub = null;
     _accelSub?.cancel();
     _accelSub = null;
+    _gyroSub?.cancel();
+    _gyroSub = null;
   }
 
   void dispose() {

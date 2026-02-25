@@ -58,6 +58,10 @@ class RecordingState {
   final Duration elapsed;
   final int? currentRssi;
 
+  /// Estimated position confidence radius in meters.
+  /// Grows with distance walked, shrinks on revisit corrections.
+  final double confidenceRadius;
+
   const RecordingState({
     this.phase = RecordingPhase.idle,
     this.session,
@@ -69,6 +73,7 @@ class RecordingState {
     this.headingDeg = 0,
     this.elapsed = Duration.zero,
     this.currentRssi,
+    this.confidenceRadius = 0.5,
   });
 
   RecordingState copyWith({
@@ -82,6 +87,7 @@ class RecordingState {
     double? headingDeg,
     Duration? elapsed,
     int? currentRssi,
+    double? confidenceRadius,
   }) {
     return RecordingState(
       phase: phase ?? this.phase,
@@ -94,6 +100,7 @@ class RecordingState {
       headingDeg: headingDeg ?? this.headingDeg,
       elapsed: elapsed ?? this.elapsed,
       currentRssi: currentRssi ?? this.currentRssi,
+      confidenceRadius: confidenceRadius ?? this.confidenceRadius,
     );
   }
 }
@@ -151,6 +158,7 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
           y: offset.dy,
           stepCount: _positionService.stepCount,
           headingDeg: _positionService.headingDeg,
+          confidenceRadius: _positionService.confidenceRadius,
         );
       }
     });

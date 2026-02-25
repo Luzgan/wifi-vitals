@@ -13,6 +13,10 @@ class PathPainter extends CustomPainter {
   final double headingDeg;
   final bool showCurrentPosition;
 
+  /// Confidence radius in meters. Drawn as a translucent circle around the
+  /// current position to visualize position uncertainty.
+  final double confidenceRadius;
+
   /// Meters per pixel — computed from the data bounds to fit the canvas.
   late final double scale;
   late final double offsetX;
@@ -24,6 +28,7 @@ class PathPainter extends CustomPainter {
     this.currentY = 0,
     this.headingDeg = 0,
     this.showCurrentPosition = true,
+    this.confidenceRadius = 0,
   });
 
   @override
@@ -129,6 +134,29 @@ class PathPainter extends CustomPainter {
           ..strokeWidth = 2
           ..strokeCap = StrokeCap.round,
       );
+
+      // Confidence radius circle (drawn behind the dot)
+      if (confidenceRadius > 0) {
+        final radiusPx = confidenceRadius * scale;
+        // Only draw if at least a few pixels — avoid sub-pixel rendering
+        if (radiusPx > 3) {
+          canvas.drawCircle(
+            pos,
+            radiusPx,
+            Paint()
+              ..color = const Color(0xFF0099FF).withValues(alpha: 0.08)
+              ..style = PaintingStyle.fill,
+          );
+          canvas.drawCircle(
+            pos,
+            radiusPx,
+            Paint()
+              ..color = const Color(0xFF0099FF).withValues(alpha: 0.25)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1,
+          );
+        }
+      }
 
       // Blue dot
       canvas.drawCircle(

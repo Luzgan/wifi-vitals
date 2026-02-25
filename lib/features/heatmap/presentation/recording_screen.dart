@@ -129,6 +129,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                       currentY: state.y,
                       headingDeg: state.headingDeg,
                       showCurrentPosition: isRecording || isPaused,
+                      confidenceRadius: state.confidenceRadius,
                     ),
                     size: Size.infinite,
                   ),
@@ -187,6 +188,19 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                         color: nearStart
                             ? const Color(0xFF00C853)
                             : const Color(0xFF1A1A2E).withValues(alpha: 0.5),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Icon(Icons.gps_fixed_rounded,
+                        size: 16,
+                        color: _confidenceColor(state.confidenceRadius)),
+                    const SizedBox(width: 4),
+                    Text(
+                      '±${state.confidenceRadius.toStringAsFixed(1)}m',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _confidenceColor(state.confidenceRadius),
                       ),
                     ),
                   ],
@@ -325,6 +339,13 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
   Color _rssiColor(int rssi) {
     if (rssi >= -50) return const Color(0xFF00C853);
     if (rssi >= -65) return const Color(0xFFFF9100);
+    return const Color(0xFFFF5252);
+  }
+
+  /// Green < 2m, orange 2-5m, red > 5m.
+  Color _confidenceColor(double radius) {
+    if (radius < 2) return const Color(0xFF00C853);
+    if (radius < 5) return const Color(0xFFFF9100);
     return const Color(0xFFFF5252);
   }
 }
