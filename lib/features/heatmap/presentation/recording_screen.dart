@@ -97,7 +97,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                       _StatChip(
                         label: 'RSSI',
                         value: state.currentRssi != null
-                            ? '${state.currentRssi} dBm'
+                            ? '${state.currentRssiEstimated ? "~" : ""}${state.currentRssi} dBm'
                             : '--',
                         valueColor: state.currentRssi != null
                             ? _rssiColor(state.currentRssi!)

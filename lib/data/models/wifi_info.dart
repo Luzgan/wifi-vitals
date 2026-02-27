@@ -9,6 +9,7 @@ abstract class WifiInfo with _$WifiInfo {
     required String ssid,
     required String bssid,
     required int rssi,
+    @Default(false) bool rssiEstimated,
     int? frequency,
     int? channel,
     double? linkSpeed,

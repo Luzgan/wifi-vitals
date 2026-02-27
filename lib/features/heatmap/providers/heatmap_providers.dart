@@ -60,6 +60,7 @@ class RecordingState {
   final double headingDeg;
   final Duration elapsed;
   final int? currentRssi;
+  final bool currentRssiEstimated;
 
   /// Estimated position confidence radius in meters.
   /// Grows with distance walked, shrinks on revisit corrections.
@@ -82,6 +83,7 @@ class RecordingState {
     this.headingDeg = 0,
     this.elapsed = Duration.zero,
     this.currentRssi,
+    this.currentRssiEstimated = false,
     this.confidenceRadius = 0.5,
     this.hasAccelerometer = true,
     this.hasGyroscope = true,
@@ -100,6 +102,7 @@ class RecordingState {
     double? headingDeg,
     Duration? elapsed,
     int? currentRssi,
+    bool? currentRssiEstimated,
     double? confidenceRadius,
     bool? hasAccelerometer,
     bool? hasGyroscope,
@@ -117,6 +120,7 @@ class RecordingState {
       headingDeg: headingDeg ?? this.headingDeg,
       elapsed: elapsed ?? this.elapsed,
       currentRssi: currentRssi ?? this.currentRssi,
+      currentRssiEstimated: currentRssiEstimated ?? this.currentRssiEstimated,
       confidenceRadius: confidenceRadius ?? this.confidenceRadius,
       hasAccelerometer: hasAccelerometer ?? this.hasAccelerometer,
       hasGyroscope: hasGyroscope ?? this.hasGyroscope,
@@ -258,6 +262,7 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
             state = state.copyWith(
               points: [...state.points, point],
               currentRssi: wifi.rssi,
+              currentRssiEstimated: wifi.rssiEstimated,
             );
           }
 

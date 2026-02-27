@@ -5,11 +5,13 @@ import 'mini_bar_chart.dart';
 
 class SignalHero extends StatelessWidget {
   final int rssi;
+  final bool rssiEstimated;
   final int? frequency;
   final List<double?> signalHistory;
   const SignalHero({
     super.key,
     required this.rssi,
+    this.rssiEstimated = false,
     this.frequency,
     this.signalHistory = const [],
   });
@@ -161,7 +163,7 @@ class SignalHero extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        '$rssi',
+                        rssiEstimated ? '~$rssi' : '$rssi',
                         style: const TextStyle(
                           fontSize: 30,
                           fontWeight: FontWeight.w900,
@@ -171,7 +173,7 @@ class SignalHero extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'dBm',
+                        rssiEstimated ? 'dBm est.' : 'dBm',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,

@@ -99,6 +99,7 @@ class _ConnectedDashboard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: SignalHero(
               rssi: wifi.rssi,
+              rssiEstimated: wifi.rssiEstimated,
               frequency: wifi.frequency,
               signalHistory: signalHistory,
             ),

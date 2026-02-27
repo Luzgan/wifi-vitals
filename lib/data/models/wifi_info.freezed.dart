@@ -24,6 +24,7 @@ mixin _$WifiInfo {
   String get ssid => throw _privateConstructorUsedError;
   String get bssid => throw _privateConstructorUsedError;
   int get rssi => throw _privateConstructorUsedError;
+  bool get rssiEstimated => throw _privateConstructorUsedError;
   int? get frequency => throw _privateConstructorUsedError;
   int? get channel => throw _privateConstructorUsedError;
   double? get linkSpeed => throw _privateConstructorUsedError;
@@ -55,6 +56,7 @@ abstract class $WifiInfoCopyWith<$Res> {
     String ssid,
     String bssid,
     int rssi,
+    bool rssiEstimated,
     int? frequency,
     int? channel,
     double? linkSpeed,
@@ -87,6 +89,7 @@ class _$WifiInfoCopyWithImpl<$Res, $Val extends WifiInfo>
     Object? ssid = null,
     Object? bssid = null,
     Object? rssi = null,
+    Object? rssiEstimated = null,
     Object? frequency = freezed,
     Object? channel = freezed,
     Object? linkSpeed = freezed,
@@ -113,6 +116,10 @@ class _$WifiInfoCopyWithImpl<$Res, $Val extends WifiInfo>
                 ? _value.rssi
                 : rssi // ignore: cast_nullable_to_non_nullable
                       as int,
+            rssiEstimated: null == rssiEstimated
+                ? _value.rssiEstimated
+                : rssiEstimated // ignore: cast_nullable_to_non_nullable
+                      as bool,
             frequency: freezed == frequency
                 ? _value.frequency
                 : frequency // ignore: cast_nullable_to_non_nullable
@@ -176,6 +183,7 @@ abstract class _$$WifiInfoImplCopyWith<$Res>
     String ssid,
     String bssid,
     int rssi,
+    bool rssiEstimated,
     int? frequency,
     int? channel,
     double? linkSpeed,
@@ -207,6 +215,7 @@ class __$$WifiInfoImplCopyWithImpl<$Res>
     Object? ssid = null,
     Object? bssid = null,
     Object? rssi = null,
+    Object? rssiEstimated = null,
     Object? frequency = freezed,
     Object? channel = freezed,
     Object? linkSpeed = freezed,
@@ -233,6 +242,10 @@ class __$$WifiInfoImplCopyWithImpl<$Res>
             ? _value.rssi
             : rssi // ignore: cast_nullable_to_non_nullable
                   as int,
+        rssiEstimated: null == rssiEstimated
+            ? _value.rssiEstimated
+            : rssiEstimated // ignore: cast_nullable_to_non_nullable
+                  as bool,
         frequency: freezed == frequency
             ? _value.frequency
             : frequency // ignore: cast_nullable_to_non_nullable
@@ -289,6 +302,7 @@ class _$WifiInfoImpl implements _WifiInfo {
     required this.ssid,
     required this.bssid,
     required this.rssi,
+    this.rssiEstimated = false,
     this.frequency,
     this.channel,
     this.linkSpeed,
@@ -311,6 +325,9 @@ class _$WifiInfoImpl implements _WifiInfo {
   final String bssid;
   @override
   final int rssi;
+  @override
+  @JsonKey()
+  final bool rssiEstimated;
   @override
   final int? frequency;
   @override
@@ -336,7 +353,7 @@ class _$WifiInfoImpl implements _WifiInfo {
 
   @override
   String toString() {
-    return 'WifiInfo(ssid: $ssid, bssid: $bssid, rssi: $rssi, frequency: $frequency, channel: $channel, linkSpeed: $linkSpeed, security: $security, networkId: $networkId, txLinkSpeed: $txLinkSpeed, rxLinkSpeed: $rxLinkSpeed, maxTxLinkSpeed: $maxTxLinkSpeed, maxRxLinkSpeed: $maxRxLinkSpeed, wifiStandard: $wifiStandard, ipAddress: $ipAddress)';
+    return 'WifiInfo(ssid: $ssid, bssid: $bssid, rssi: $rssi, rssiEstimated: $rssiEstimated, frequency: $frequency, channel: $channel, linkSpeed: $linkSpeed, security: $security, networkId: $networkId, txLinkSpeed: $txLinkSpeed, rxLinkSpeed: $rxLinkSpeed, maxTxLinkSpeed: $maxTxLinkSpeed, maxRxLinkSpeed: $maxRxLinkSpeed, wifiStandard: $wifiStandard, ipAddress: $ipAddress)';
   }
 
   @override
@@ -347,6 +364,8 @@ class _$WifiInfoImpl implements _WifiInfo {
             (identical(other.ssid, ssid) || other.ssid == ssid) &&
             (identical(other.bssid, bssid) || other.bssid == bssid) &&
             (identical(other.rssi, rssi) || other.rssi == rssi) &&
+            (identical(other.rssiEstimated, rssiEstimated) ||
+                other.rssiEstimated == rssiEstimated) &&
             (identical(other.frequency, frequency) ||
                 other.frequency == frequency) &&
             (identical(other.channel, channel) || other.channel == channel) &&
@@ -377,6 +396,7 @@ class _$WifiInfoImpl implements _WifiInfo {
     ssid,
     bssid,
     rssi,
+    rssiEstimated,
     frequency,
     channel,
     linkSpeed,
@@ -409,6 +429,7 @@ abstract class _WifiInfo implements WifiInfo {
     required final String ssid,
     required final String bssid,
     required final int rssi,
+    final bool rssiEstimated,
     final int? frequency,
     final int? channel,
     final double? linkSpeed,
@@ -431,6 +452,8 @@ abstract class _WifiInfo implements WifiInfo {
   String get bssid;
   @override
   int get rssi;
+  @override
+  bool get rssiEstimated;
   @override
   int? get frequency;
   @override

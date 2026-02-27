@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
+import '../../../core/platform/platform_capabilities.dart';
 import '../../../core/utils/signal_utils.dart';
 import '../../../data/services/dns_service.dart';
 
@@ -50,32 +51,34 @@ class DiagnosticsScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
 
-        // Channel Info
-        _DiagCard(
-          title: 'Channel Info',
-          children: wifiAsync.when(
-            data: (wifi) {
-              final congestion = ref.watch(channelCongestionProvider);
-              return [
-                _DiagRow('Channel', wifi?.channel?.toString() ?? '--'),
-                _DiagRow('Frequency', wifi?.frequency != null ? '${wifi!.frequency} MHz' : '--'),
-                _DiagRow('Band', wifi?.frequency != null ? frequencyToBand(wifi!.frequency!) : '--'),
-                congestion.when(
-                  data: (count) => _DiagRowWithStatus(
-                    'Congestion',
-                    count != null ? '$count network${count == 1 ? '' : 's'}' : '--',
-                    count == null ? _Status.good : count <= 1 ? _Status.good : count <= 3 ? _Status.warn : _Status.bad,
+        // Channel Info (Android only — iOS has no frequency/channel APIs)
+        if (PlatformCapabilities.hasFrequencyInfo) ...[
+          _DiagCard(
+            title: 'Channel Info',
+            children: wifiAsync.when(
+              data: (wifi) {
+                final congestion = ref.watch(channelCongestionProvider);
+                return [
+                  _DiagRow('Channel', wifi?.channel?.toString() ?? '--'),
+                  _DiagRow('Frequency', wifi?.frequency != null ? '${wifi!.frequency} MHz' : '--'),
+                  _DiagRow('Band', wifi?.frequency != null ? frequencyToBand(wifi!.frequency!) : '--'),
+                  congestion.when(
+                    data: (count) => _DiagRowWithStatus(
+                      'Congestion',
+                      count != null ? '$count network${count == 1 ? '' : 's'}' : '--',
+                      count == null ? _Status.good : count <= 1 ? _Status.good : count <= 3 ? _Status.warn : _Status.bad,
+                    ),
+                    loading: () => const _DiagRow('Congestion', 'Scanning...'),
+                    error: (_, _) => const _DiagRow('Congestion', '--'),
                   ),
-                  loading: () => const _DiagRow('Congestion', 'Scanning...'),
-                  error: (_, _) => const _DiagRow('Congestion', '--'),
-                ),
-              ];
-            },
-            loading: () => [const _DiagRow('Loading...', '')],
-            error: (_, _) => [const _DiagRow('Error', '')],
+                ];
+              },
+              loading: () => [const _DiagRow('Loading...', '')],
+              error: (_, _) => [const _DiagRow('Error', '')],
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
+        ],
 
         // Connection Quality
         _DiagCard(

@@ -1,6 +1,7 @@
 import 'package:permission_handler/permission_handler.dart';
 import '../models/wifi_info.dart';
 import '../../platform/wifi_platform_channel.dart';
+import '../../core/platform/platform_capabilities.dart';
 import '../../core/utils/signal_utils.dart';
 
 class WifiInfoService {
@@ -29,6 +30,7 @@ class WifiInfoService {
       ssid: raw['ssid'] as String? ?? 'Unknown',
       bssid: raw['bssid'] as String? ?? 'Unknown',
       rssi: raw['rssi'] as int? ?? -100,
+      rssiEstimated: raw['rssiEstimated'] as bool? ?? false,
       frequency: frequency,
       channel: raw['channel'] as int? ??
           (frequency != null ? frequencyToChannel(frequency) : null),
@@ -51,6 +53,8 @@ class WifiInfoService {
   /// For 5 GHz and 6 GHz, channels do not overlap.
   /// Returns null if scan fails or no WiFi connection.
   Future<int?> getChannelCongestion() async {
+    if (!PlatformCapabilities.hasWifiScan) return null;
+
     final hasPermission = await ensurePermissions();
     if (!hasPermission) return null;
 
