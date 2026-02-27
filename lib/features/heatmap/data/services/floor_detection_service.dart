@@ -30,6 +30,8 @@ class FloorDetectionService {
   int _sampleCount = 0;
   int _lastPeriodicLogMs = 0;
 
+  bool _hasBarometer = true;
+
   StreamSubscription<BarometerEvent>? _barometerSub;
   final _floorController = StreamController<int>.broadcast();
 
@@ -38,6 +40,9 @@ class FloorDetectionService {
 
   /// Current floor.
   int get currentFloor => _currentFloor;
+
+  /// Whether the barometer sensor is available.
+  bool get hasBarometer => _hasBarometer;
 
   void start() {
     _baselinePressure = null;
@@ -48,12 +53,14 @@ class FloorDetectionService {
     _smoothedInitialized = false;
     _sampleCount = 0;
     _lastPeriodicLogMs = 0;
+    _hasBarometer = true;
 
     _barometerSub = barometerEventStream(
       samplingPeriod: const Duration(milliseconds: 500),
     ).listen(
       (event) => processPressureSample(event.pressure),
       onError: (error) {
+        _hasBarometer = false;
         debugPrint('[HEATMAP:FLOOR] Barometer unavailable: $error');
       },
     );

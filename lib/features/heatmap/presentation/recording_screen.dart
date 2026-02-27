@@ -137,6 +137,68 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
               ),
             ),
 
+            // ── Sensor status indicators ──
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _SensorChip(
+                    label: 'Accel',
+                    available: state.hasAccelerometer,
+                    onTap: () => _showSensorInfo(
+                      context,
+                      'Accelerometer',
+                      state.hasAccelerometer,
+                      'Detects your steps as you walk. '
+                          'Essential for position tracking — without it, '
+                          'the heatmap cannot record your movement.',
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _SensorChip(
+                    label: 'Gyro',
+                    available: state.hasGyroscope,
+                    onTap: () => _showSensorInfo(
+                      context,
+                      'Gyroscope',
+                      state.hasGyroscope,
+                      'Provides smooth, responsive heading changes. '
+                          'Without it, heading relies on the compass alone, '
+                          'which is noisier and may cause zigzag paths.',
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _SensorChip(
+                    label: 'Compass',
+                    available: state.hasCompass,
+                    onTap: () => _showSensorInfo(
+                      context,
+                      'Compass',
+                      state.hasCompass,
+                      'Provides absolute heading direction (north reference). '
+                          'Without it, heading comes from the gyroscope only '
+                          'and may drift over time.',
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _SensorChip(
+                    label: 'Baro',
+                    available: state.hasBarometer,
+                    onTap: () => _showSensorInfo(
+                      context,
+                      'Barometer',
+                      state.hasBarometer,
+                      'Detects floor changes via air pressure. '
+                          'Without it, all measurements are recorded '
+                          'on floor 0 — multi-floor mapping is unavailable.',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+
             // ── Compass + floor + distance to start ──
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -158,14 +220,20 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                   const SizedBox(width: 16),
                   Icon(Icons.layers_rounded,
                       size: 16,
-                      color: const Color(0xFF1A1A2E).withValues(alpha: 0.4)),
+                      color: state.hasBarometer
+                          ? const Color(0xFF1A1A2E).withValues(alpha: 0.4)
+                          : const Color(0xFFFF5252).withValues(alpha: 0.5)),
                   const SizedBox(width: 4),
                   Text(
-                    'Floor ${state.floor}',
+                    state.hasBarometer
+                        ? 'Floor ${state.floor}'
+                        : 'Floor N/A',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: const Color(0xFF1A1A2E).withValues(alpha: 0.5),
+                      color: state.hasBarometer
+                          ? const Color(0xFF1A1A2E).withValues(alpha: 0.5)
+                          : const Color(0xFFFF5252).withValues(alpha: 0.5),
                     ),
                   ),
                   if (state.points.isNotEmpty) ...[
@@ -342,11 +410,103 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     return const Color(0xFFFF5252);
   }
 
+  void _showSensorInfo(
+    BuildContext context,
+    String name,
+    bool available,
+    String description,
+  ) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(
+              available ? Icons.check_circle_rounded : Icons.cancel_rounded,
+              color: available
+                  ? const Color(0xFF00C853)
+                  : const Color(0xFFFF5252),
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              name,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+        content: Text(
+          available
+              ? 'Sensor is working normally.'
+              : description,
+          style: const TextStyle(fontSize: 14, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Green < 2m, orange 2-5m, red > 5m.
   Color _confidenceColor(double radius) {
     if (radius < 2) return const Color(0xFF00C853);
     if (radius < 5) return const Color(0xFFFF9100);
     return const Color(0xFFFF5252);
+  }
+}
+
+class _SensorChip extends StatelessWidget {
+  final String label;
+  final bool available;
+  final VoidCallback onTap;
+
+  const _SensorChip({
+    required this.label,
+    required this.available,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: available
+              ? const Color(0xFF00C853).withValues(alpha: 0.08)
+              : const Color(0xFFFF5252).withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              available ? Icons.check_rounded : Icons.close_rounded,
+              size: 12,
+              color: available
+                  ? const Color(0xFF00C853)
+                  : const Color(0xFFFF5252),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: available
+                    ? const Color(0xFF00C853)
+                    : const Color(0xFFFF5252),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

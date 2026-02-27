@@ -3,6 +3,7 @@ import 'dart:ui' show Offset;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../data/models/wifi_info.dart';
 import '../../../data/models/ping_result.dart';
 import '../../../data/services/wifi_info_service.dart';
@@ -64,6 +65,12 @@ class RecordingState {
   /// Grows with distance walked, shrinks on revisit corrections.
   final double confidenceRadius;
 
+  // Sensor availability
+  final bool hasAccelerometer;
+  final bool hasGyroscope;
+  final bool hasCompass;
+  final bool hasBarometer;
+
   const RecordingState({
     this.phase = RecordingPhase.idle,
     this.session,
@@ -76,6 +83,10 @@ class RecordingState {
     this.elapsed = Duration.zero,
     this.currentRssi,
     this.confidenceRadius = 0.5,
+    this.hasAccelerometer = true,
+    this.hasGyroscope = true,
+    this.hasCompass = true,
+    this.hasBarometer = true,
   });
 
   RecordingState copyWith({
@@ -90,6 +101,10 @@ class RecordingState {
     Duration? elapsed,
     int? currentRssi,
     double? confidenceRadius,
+    bool? hasAccelerometer,
+    bool? hasGyroscope,
+    bool? hasCompass,
+    bool? hasBarometer,
   }) {
     return RecordingState(
       phase: phase ?? this.phase,
@@ -103,6 +118,10 @@ class RecordingState {
       elapsed: elapsed ?? this.elapsed,
       currentRssi: currentRssi ?? this.currentRssi,
       confidenceRadius: confidenceRadius ?? this.confidenceRadius,
+      hasAccelerometer: hasAccelerometer ?? this.hasAccelerometer,
+      hasGyroscope: hasGyroscope ?? this.hasGyroscope,
+      hasCompass: hasCompass ?? this.hasCompass,
+      hasBarometer: hasBarometer ?? this.hasBarometer,
     );
   }
 }
@@ -136,6 +155,9 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
   }) : super(const RecordingState());
 
   Future<void> startRecording() async {
+    // Keep screen on during recording
+    WakelockPlus.enable();
+
     // Read calibrated step length
     final stepLen = await getStepLength();
     _positionService.stepLength = stepLen;
@@ -190,9 +212,15 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
 
   Future<void> _tick() async {
     while (_tickRunning && mounted && state.phase == RecordingPhase.recording) {
-      // Update elapsed
+      // Update elapsed + sensor availability
       if (_stopwatch != null) {
-        state = state.copyWith(elapsed: _stopwatch!.elapsed);
+        state = state.copyWith(
+          elapsed: _stopwatch!.elapsed,
+          hasAccelerometer: _positionService.hasAccelerometer,
+          hasGyroscope: _positionService.hasGyroscope,
+          hasCompass: _positionService.hasCompass,
+          hasBarometer: _floorService.hasBarometer,
+        );
       }
 
       // Collect WiFi + ping data
@@ -292,6 +320,7 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
     _stopwatch?.stop();
     _positionService.stop();
     _floorService.stop();
+    WakelockPlus.disable();
 
     final nearStart = DriftCorrectionService.isNearStart(state.x, state.y);
     final dist = DriftCorrectionService.distanceToStart(state.x, state.y);
@@ -333,6 +362,7 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
     _floorSub?.cancel();
     _positionService.dispose();
     _floorService.dispose();
+    WakelockPlus.disable();
     super.dispose();
   }
 }

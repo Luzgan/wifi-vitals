@@ -6,12 +6,12 @@ The heatmap feature uses **pedestrian dead reckoning (PDR)** to track the user's
 
 ```
 Accelerometer ──► Low-Pass Filter ──► Peak Detection ──► Step Validator ──┐
+                                           ▲                              │
+Gyroscope ──────► ┌─────────────────────┐  │ angular velocity             ├──► Position Update ──► Drift Estimator ──► (x, y)
+                  │ Complementary Filter │──┤                              │
+Compass ────────► └─────────────────────┘  └──► Fused Heading ───────────┘
                                                                           │
-Gyroscope ──────► ┌─────────────────────┐                                 ├──► Position Update ──► Drift Estimator ──► (x, y)
-                  │ Complementary Filter │──► Fused Heading ──────────────┘          │
-Compass ────────► └─────────────────────┘                                           │
-                                                                                    ▼
-Barometer ──────► Floor Detection ──────────────────────────────────────────► floor number
+Barometer ──────► Floor Detection ─────────────────────────────────► floor number
 ```
 
 **Files:**
@@ -68,6 +68,38 @@ A step is registered when:
 |-----------|-------|-----------|
 | `_stepThreshold` | 1.8 m/s² | Minimum **raw** peak acceleration to count as a step. Empirically tuned — below this, stationary jitter triggers false positives; above it, slow careful steps get missed. |
 | `_stepCooldownMs` | 350 ms | Minimum time between steps. Prevents double-counting from multi-peak step waveforms. Max cadence: ~2.9 steps/sec (fast walking). |
+
+### Rotation Gating (Angular Velocity-Based Threshold Boost)
+
+When the user turns in place, body sway and centripetal acceleration create accelerometer spikes that look like small steps. Because the heading changes continuously during rotation, each false step fires in a different direction, producing a characteristic **forward zigzag** pattern on the map.
+
+The fix: dynamically increase the step threshold based on the gyroscope's angular velocity. Higher rotation speed → higher threshold required to register a step.
+
+**Formula:**
+
+```
+rotationExcess = clamp(smoothedAngVel - rotationThreshold, 0, ∞)
+effectiveThreshold = stepThreshold + clamp(rotationExcess × rotationGain, 0, maxRotationBoost)
+```
+
+The angular velocity is smoothed with an EMA (alpha=0.15 at ~60 Hz, ~110ms time constant) to avoid brief spikes from triggering or releasing the boost.
+
+| Scenario | Angular velocity | Effective threshold |
+|---|---|---|
+| Walking straight | 0–0.3 rad/s | 1.8 (unchanged) |
+| Walking + gentle turn | 0.3–0.5 rad/s | 1.8 (unchanged) |
+| Standing turn, moderate (~57°/s) | 1.0 rad/s | 2.55 |
+| Standing turn, fast (~115°/s) | 2.0 rad/s | 4.05 |
+| Standing turn, very fast | 2.5+ rad/s | 4.80 (capped) |
+
+| Parameter | Value | Rationale |
+|-----------|-------|-----------|
+| `_rotationThresholdRadPerSec` | 0.5 rad/s | Below this angular velocity, no boost is applied. Walking turns are typically below 0.5 rad/s (~28°/s). |
+| `_rotationGain` | 1.5 | Threshold boost per rad/s of angular velocity above the minimum. Tuned so moderate standing turns (1.0 rad/s) raise threshold to ~2.55, rejecting most sway artifacts. |
+| `_maxRotationBoost` | 3.0 m/s² | Cap on the boost. Effective threshold maxes at 4.8 m/s². Prevents impossibly high thresholds during extreme rotation. |
+| `_angVelEmaAlpha` | 0.15 | EMA smoothing factor. At ~60 Hz gyro sampling, gives ~110ms time constant. Responsive enough to detect the start of a turn within ~200ms, decays back to 0 within ~300ms after rotation stops. |
+
+> **Graceful degradation:** On phones without a gyroscope, the smoothed angular velocity stays at 0 (its default), so the effective threshold remains at the base 1.8 m/s². These phones don't get the rotation gating benefit but are otherwise unaffected.
 
 ---
 
@@ -341,6 +373,10 @@ The 15% proportional margin ensures distant points don't sit at the very edge of
 | **Accelerometer LPF** | `_lpfAlpha` | 0.3 | — |
 | **Peak Detection** | `_stepThreshold` | 1.8 | m/s² |
 | **Peak Detection** | `_stepCooldownMs` | 350 | ms |
+| **Rotation Gating** | `_rotationThresholdRadPerSec` | 0.5 | rad/s |
+| **Rotation Gating** | `_rotationGain` | 1.5 | m/s² per rad/s |
+| **Rotation Gating** | `_maxRotationBoost` | 3.0 | m/s² |
+| **Rotation Gating** | `_angVelEmaAlpha` | 0.15 | — |
 | **Step Validator** | `maxStepLength` | 1.0 | m |
 | **Step Validator** | `minStepIntervalMs` | 250 | ms |
 | **Step Validator** | `maxSpeed` | 2.0 | m/s |

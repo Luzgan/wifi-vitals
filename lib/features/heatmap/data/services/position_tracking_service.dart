@@ -52,6 +52,20 @@ class PositionTrackingService {
   /// shrinks when a revisit correction is applied).
   double get confidenceRadius => _driftEstimator.confidenceRadius;
 
+  // ── Sensor availability flags ──
+  bool _hasAccelerometer = true;
+  bool _hasGyroscope = true;
+  bool _hasCompass = true;
+
+  /// Whether the accelerometer is available (step detection).
+  bool get hasAccelerometer => _hasAccelerometer;
+
+  /// Whether the gyroscope is available (smooth heading).
+  bool get hasGyroscope => _hasGyroscope;
+
+  /// Whether the compass/magnetometer is available (absolute heading).
+  bool get hasCompass => _hasCompass;
+
   PositionTrackingService({this.stepLength = 0.7});
 
   // ── Step detection state (accelerometer-based) ──
@@ -83,6 +97,20 @@ class PositionTrackingService {
   // ── Drift estimation & revisit correction ──
   final _driftEstimator = DriftEstimator();
 
+  // ── Angular velocity gating for step threshold ──
+  // When the phone is rotating (turning in place), body sway and centripetal
+  // acceleration create artifacts that exceed the base step threshold. We boost
+  // the threshold proportionally to angular velocity from the gyroscope.
+  static const _rotationThresholdRadPerSec = 0.5; // below this, no boost
+  static const _rotationGain = 1.5; // threshold boost per rad/s above min
+  static const _maxRotationBoost = 3.0; // cap: threshold maxes at 4.8
+  static const _angVelEmaAlpha = 0.15; // EMA smoothing for angular velocity
+  double _smoothedAngularVelocity = 0;
+
+  /// Set angular velocity for testing rotation gating without a real gyro.
+  @visibleForTesting
+  set smoothedAngularVelocityForTest(double v) => _smoothedAngularVelocity = v;
+
   // ── Diagnostic logging state ──
   int _accelSampleCount = 0;
   int _peakCount = 0;
@@ -108,33 +136,65 @@ class PositionTrackingService {
     _maxRawInWindow = 0;
     _maxFilteredInWindow = 0;
     _lastSummaryMs = 0;
+    _hasAccelerometer = true;
+    _hasGyroscope = true;
+    _hasCompass = true;
+    _smoothedAngularVelocity = 0;
 
     // Compass feeds the complementary filter (low-frequency correction)
-    _compassSub = FlutterCompass.events?.listen((event) {
-      if (event.heading != null) {
-        final rawRad = event.heading! * math.pi / 180;
-        _headingFilter.updateCompass(rawRad);
-        _headingRad = _headingFilter.headingRad;
-      }
-    });
+    final compassStream = FlutterCompass.events;
+    if (compassStream != null) {
+      _compassSub = compassStream.listen(
+        (event) {
+          if (event.heading != null) {
+            final rawRad = event.heading! * math.pi / 180;
+            _headingFilter.updateCompass(rawRad);
+            _headingRad = _headingFilter.headingRad;
+          }
+        },
+        onError: (error) {
+          _hasCompass = false;
+          debugPrint('[HEATMAP:HEAD] Compass unavailable: $error');
+        },
+      );
+    } else {
+      _hasCompass = false;
+      debugPrint('[HEATMAP:HEAD] Compass unavailable: stream is null');
+    }
 
     // Gyroscope feeds the complementary filter (high-frequency tracking)
     _gyroSub = gyroscopeEventStream(
       samplingPeriod: SensorInterval.uiInterval,
-    ).listen((event) {
-      // Android gyro z: positive = counterclockwise (right-hand rule).
-      // Our heading: clockwise = positive. Negate to match.
-      _headingFilter.updateGyro(
-        -event.z,
-        DateTime.now().microsecondsSinceEpoch,
-      );
-      _headingRad = _headingFilter.headingRad;
-    });
+    ).listen(
+      (event) {
+        // Track smoothed angular velocity for step threshold gating
+        _smoothedAngularVelocity = _angVelEmaAlpha * event.z.abs() +
+            (1 - _angVelEmaAlpha) * _smoothedAngularVelocity;
+
+        // Android gyro z: positive = counterclockwise (right-hand rule).
+        // Our heading: clockwise = positive. Negate to match.
+        _headingFilter.updateGyro(
+          -event.z,
+          DateTime.now().microsecondsSinceEpoch,
+        );
+        _headingRad = _headingFilter.headingRad;
+      },
+      onError: (error) {
+        _hasGyroscope = false;
+        debugPrint('[HEATMAP:HEAD] Gyroscope unavailable: $error');
+      },
+    );
 
     // Step detection via user accelerometer (gravity removed)
     _accelSub =
         userAccelerometerEventStream(samplingPeriod: SensorInterval.uiInterval)
-            .listen(_onAccelEvent);
+            .listen(
+      _onAccelEvent,
+      onError: (error) {
+        _hasAccelerometer = false;
+        debugPrint('[HEATMAP:ACCEL] Accelerometer unavailable: $error');
+      },
+    );
 
     _positionController.add(Offset(_x, _y));
     _stepController.add(_stepCount);
@@ -143,7 +203,8 @@ class PositionTrackingService {
         '[HEATMAP:ACCEL] Recording started: '
         'stepLength=${stepLength.toStringAsFixed(2)}m '
         'threshold=$_stepThreshold cooldown=${_stepCooldownMs}ms '
-        'lpfAlpha=$_lpfAlpha');
+        'lpfAlpha=$_lpfAlpha '
+        'rotThresh=$_rotationThresholdRadPerSec rotGain=$_rotationGain');
   }
 
   void _onAccelEvent(UserAccelerometerEvent event) {
@@ -162,6 +223,13 @@ class PositionTrackingService {
     // LPF for smooth rising/falling state (rejects jitter state transitions)
     _filteredMagnitude = _lpfAlpha * rawMag + (1 - _lpfAlpha) * _filteredMagnitude;
 
+    // Dynamic step threshold: boost when phone is rotating to reject
+    // body-sway artifacts that masquerade as steps during turning in place.
+    final rotationExcess =
+        (_smoothedAngularVelocity - _rotationThresholdRadPerSec).clamp(0.0, double.infinity);
+    final rotationBoost = (rotationExcess * _rotationGain).clamp(0.0, _maxRotationBoost);
+    final effectiveThreshold = _stepThreshold + rotationBoost;
+
     // Diagnostic tracking
     _accelSampleCount++;
     if (rawMag > _maxRawInWindow) _maxRawInWindow = rawMag;
@@ -171,13 +239,15 @@ class PositionTrackingService {
 
     // Detect peak: filtered was rising, now falling → check if raw peak
     // exceeded threshold during this rise.
-    if (_rising && _filteredMagnitude < _prevFilteredMag && _rawPeakMag > _stepThreshold) {
+    if (_rising && _filteredMagnitude < _prevFilteredMag && _rawPeakMag > effectiveThreshold) {
       final elapsed = timestampMs - _lastStepMs;
       if (elapsed > _stepCooldownMs) {
         debugPrint(
             '[HEATMAP:ACCEL] Peak accepted: '
             'rawPeak=${_rawPeakMag.toStringAsFixed(2)} '
             'filtered=${_prevFilteredMag.toStringAsFixed(2)} '
+            'threshold=${effectiveThreshold.toStringAsFixed(2)} '
+            'angVel=${_smoothedAngularVelocity.toStringAsFixed(2)} '
             'elapsed=${elapsed}ms');
         _peakCount++;
         _lastStepMs = timestampMs;
@@ -194,12 +264,12 @@ class PositionTrackingService {
     // Near-miss: filtered was rising, now falling, raw peak was close but
     // didn't reach threshold
     if (_rising && _filteredMagnitude < _prevFilteredMag &&
-        _rawPeakMag > 1.5 && _rawPeakMag <= _stepThreshold) {
+        _rawPeakMag > 1.5 && _rawPeakMag <= effectiveThreshold) {
       debugPrint(
           '[HEATMAP:ACCEL] Near-miss peak: '
           'rawPeak=${_rawPeakMag.toStringAsFixed(2)} '
-          'threshold=$_stepThreshold '
-          '(missed by ${(_stepThreshold - _rawPeakMag).toStringAsFixed(2)})');
+          'threshold=${effectiveThreshold.toStringAsFixed(2)} '
+          '(missed by ${(effectiveThreshold - _rawPeakMag).toStringAsFixed(2)})');
     }
 
     // Track rising/falling on filtered signal
@@ -219,7 +289,9 @@ class PositionTrackingService {
           'samples=$_accelSampleCount peaks=$_peakCount '
           'maxRaw=${_maxRawInWindow.toStringAsFixed(2)} '
           'maxFiltered=${_maxFilteredInWindow.toStringAsFixed(2)} '
-          'threshold=$_stepThreshold totalSteps=$_stepCount');
+          'threshold=${effectiveThreshold.toStringAsFixed(2)} '
+          'angVel=${_smoothedAngularVelocity.toStringAsFixed(2)} '
+          'totalSteps=$_stepCount');
       _accelSampleCount = 0;
       _peakCount = 0;
       _maxRawInWindow = 0;

@@ -313,4 +313,100 @@ void main() {
       expect(steps, lessThan(3));
     });
   });
+
+  group('Rotation gating', () {
+    test('turning in place rejects borderline steps', () {
+      // Simulate high angular velocity (turning in place at ~86°/s)
+      // Effective threshold: 1.8 + (1.5 - 0.5) * 1.5 = 3.3
+      service.smoothedAngularVelocityForTest = 1.5;
+
+      final warmup = generateStationary(
+        startTimeMs: 0,
+        durationMs: 500,
+        baseline: 0.3,
+      );
+      feedSamples(service, warmup);
+
+      // Steps with peak 2.0 — above base threshold (1.8) but below
+      // rotation-boosted threshold (3.3)
+      final walking = generateWalking(
+        startTimeMs: 500,
+        numSteps: 5,
+        peakMag: 2.0,
+        stepPeriodMs: 600,
+      );
+      feedSamples(service, walking);
+
+      final trailing = generateStationary(
+        startTimeMs: 3500,
+        durationMs: 500,
+        baseline: 0.3,
+      );
+      feedSamples(service, trailing);
+
+      expect(service.stepCount, 0);
+    });
+
+    test('normal walking unaffected by low angular velocity', () {
+      // Low angular velocity (gentle walking turn, below 0.5 threshold)
+      // Effective threshold: 1.8 (no boost)
+      service.smoothedAngularVelocityForTest = 0.3;
+
+      final warmup = generateStationary(
+        startTimeMs: 0,
+        durationMs: 500,
+        baseline: 0.3,
+      );
+      feedSamples(service, warmup);
+
+      final walking = generateWalking(
+        startTimeMs: 500,
+        numSteps: 10,
+        peakMag: 2.5,
+        stepPeriodMs: 500,
+      );
+      feedSamples(service, walking);
+
+      final trailing = generateStationary(
+        startTimeMs: 5500,
+        durationMs: 500,
+        baseline: 0.3,
+      );
+      feedSamples(service, trailing);
+
+      expect(service.stepCount, greaterThanOrEqualTo(8));
+      expect(service.stepCount, lessThanOrEqualTo(11));
+    });
+
+    test('strong steps during rotation still detected', () {
+      // Moderate rotation (1.0 rad/s ≈ 57°/s, like turning a corner)
+      // Effective threshold: 1.8 + (1.0 - 0.5) * 1.5 = 2.55
+      service.smoothedAngularVelocityForTest = 1.0;
+
+      final warmup = generateStationary(
+        startTimeMs: 0,
+        durationMs: 500,
+        baseline: 0.3,
+      );
+      feedSamples(service, warmup);
+
+      // Peak 4.0 — well above boosted threshold of 2.55
+      final walking = generateWalking(
+        startTimeMs: 500,
+        numSteps: 5,
+        peakMag: 4.0,
+        stepPeriodMs: 600,
+      );
+      feedSamples(service, walking);
+
+      final trailing = generateStationary(
+        startTimeMs: 3500,
+        durationMs: 500,
+        baseline: 0.3,
+      );
+      feedSamples(service, trailing);
+
+      expect(service.stepCount, greaterThanOrEqualTo(3));
+    });
+  });
 }

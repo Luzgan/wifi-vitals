@@ -34,9 +34,14 @@ class DriftEstimator {
 
   static const _milestones = [2.0, 5.0, 10.0, 20.0];
 
+  /// Steps to skip revisit checks after a correction, so the user can
+  /// walk through a previously visited crossing without getting stuck.
+  static const _postCorrectionCooldown = 15;
+
   final List<_VisitedPoint> _visited = [];
   double _totalDistance = 0;
   double _lastMilestone = 0;
+  int _cooldownUntilStep = 0;
 
   /// Current confidence radius in meters.
   /// Position is estimated to be within this radius of the true position.
@@ -74,8 +79,17 @@ class DriftEstimator {
   ///
   /// Returns a correction offset if a revisit is detected, `null` otherwise.
   /// The correction should be added to the current (x, y) position.
+  ///
+  /// Each visited point is consumed after triggering a correction (removed
+  /// from future checks) and a cooldown of [_postCorrectionCooldown] steps
+  /// is applied. This prevents the user from getting stuck at path crossings
+  /// where the same visited point would fire repeatedly.
   Offset? checkRevisit(int currentStepIndex, double currentX, double currentY) {
-    for (final visited in _visited) {
+    // Skip checks during cooldown after a recent correction
+    if (currentStepIndex < _cooldownUntilStep) return null;
+
+    for (int i = 0; i < _visited.length; i++) {
+      final visited = _visited[i];
       // Only compare with positions recorded sufficiently long ago
       if (currentStepIndex - visited.stepIndex < minStepGap) continue;
 
@@ -91,6 +105,14 @@ class DriftEstimator {
         // Partially reset distance accumulator (confidence shrinks)
         _totalDistance *= 0.5;
         _lastMilestone = confidenceRadius;
+
+        // Consume this point so it can't fire again, and start cooldown
+        _visited.removeAt(i);
+        _cooldownUntilStep = currentStepIndex + _postCorrectionCooldown;
+
+        debugPrint(
+            '[HEATMAP:DRIFT] Revisit correction applied, '
+            'cooldown until step $_cooldownUntilStep');
 
         return Offset(correctionX, correctionY);
       }
@@ -112,6 +134,7 @@ class DriftEstimator {
     _visited.clear();
     _totalDistance = 0;
     _lastMilestone = 0;
+    _cooldownUntilStep = 0;
   }
 }
 
