@@ -29,30 +29,12 @@ class DashboardScreen extends ConsumerWidget {
 
     return wifiAsync.when(
       data: (wifi) {
-        if (wifi == null) {
+        if (wifi == null || wifi.ssid.isEmpty) {
           // Grace period: show loading until 2 consecutive null ticks
           if (nullTicks < 2) {
             return const _LoadingView();
           }
-          // Check if ping data is available — if so, show dashboard
-          // with partial data (WiFi info unavailable but network works).
-          // This handles iOS where WiFi RSSI may not be accessible.
-          final hasPingData = pingAsync.valueOrNull != null;
-          if (!hasPingData) {
-            return const _DisconnectedView();
-          }
-          return _ConnectedDashboard(
-            wifi: null,
-            pingAsync: pingAsync,
-            signalHistory: signalHistory,
-            latencyHistory: latencyHistory,
-            jitterHistory: jitterHistory,
-            rxHistory: rxHistory,
-            txHistory: txHistory,
-            pktLossHistory: pktLossHistory,
-            stabilityScore: stabilityScore,
-            stabilityHistory: stabilityHistory,
-          );
+          return const _DisconnectedView();
         }
         return _ConnectedDashboard(
           wifi: wifi,

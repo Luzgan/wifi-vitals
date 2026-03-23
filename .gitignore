@@ -47,6 +47,9 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Signing
+android/key.properties
+
 # Local MCP servers and config
 .mcp.json
 android_testing_mcp/
