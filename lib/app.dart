@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'core/theme/app_theme.dart';
 import 'features/dashboard/presentation/dashboard_screen.dart';
 import 'features/about/presentation/about_screen.dart';
@@ -37,6 +38,13 @@ class _MainScreenState extends State<MainScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: _tabs.length, vsync: this);
+    // Request location permission once after the first frame. Fire-and-forget —
+    // do NOT await, as the iOS permission dialog blocks the main thread
+    // run loop which would freeze Dart timers in the polling loop.
+    // Must be post-frame to ensure plugins are fully registered.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Permission.locationWhenInUse.request();
+    });
   }
 
   @override

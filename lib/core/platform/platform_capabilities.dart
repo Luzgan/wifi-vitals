@@ -30,4 +30,8 @@ class PlatformCapabilities {
 
   /// Whether native ICMP ping works. iOS restricts raw sockets.
   static bool get hasIcmpPing => Platform.isAndroid;
+
+  /// Whether multi-floor heatmap support is enabled.
+  /// Requires barometer hardware and further testing.
+  static const bool enableMultiFloor = false;
 }

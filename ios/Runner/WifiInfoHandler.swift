@@ -27,6 +27,29 @@ class WifiInfoHandler: NSObject, FlutterPlugin {
     }
 
     private func getWifiInfo(result: @escaping FlutterResult) {
+        #if targetEnvironment(simulator)
+        // Simulator has no WiFi hardware — return mock data for testing
+        let info: [String: Any?] = [
+            "ssid": "SimulatorWiFi",
+            "bssid": "00:11:22:33:44:55",
+            "rssi": Int.random(in: -65 ... -45),
+            "rssiEstimated": false,
+            "security": "WPA2",
+            "ipAddress": "192.168.1.100",
+            "frequency": 5180,
+            "channel": 36,
+            "linkSpeed": nil,
+            "networkId": nil,
+            "txLinkSpeed": nil,
+            "rxLinkSpeed": nil,
+            "maxTxLinkSpeed": nil,
+            "maxRxLinkSpeed": nil,
+            "wifiStandard": nil,
+        ]
+        result(info)
+        return
+        #endif
+
         // Try NEHotspotNetwork first (iOS 14+) — may provide signal strength
         if #available(iOS 14.0, *) {
             NEHotspotNetwork.fetchCurrent { network in

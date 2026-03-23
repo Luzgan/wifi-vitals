@@ -13,6 +13,7 @@ import '../data/models/heatmap_session.dart';
 import '../data/models/room_label.dart';
 import '../data/models/wall_segment.dart';
 import '../data/services/idw_service.dart';
+import '../../../core/platform/platform_capabilities.dart';
 import '../providers/heatmap_providers.dart';
 import 'widgets/floor_card_selector.dart';
 import 'widgets/heatmap_painter.dart';
@@ -291,8 +292,8 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
                       ),
                     ],
                   ),
-                  // Floor selector (if multi-floor)
-                  if (_availableFloors.length > 1) ...[
+                  // Floor selector (if multi-floor and feature enabled)
+                  if (PlatformCapabilities.enableMultiFloor && _availableFloors.length > 1) ...[
                     const SizedBox(height: 10),
                     FloorCardSelector(
                       floors: _availableFloors,

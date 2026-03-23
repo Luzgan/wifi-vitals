@@ -46,3 +46,12 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Local MCP servers and config
+.mcp.json
+android_testing_mcp/
+ios_testing_mcp/
+
+# Icon drafts
+assets/icon/candidates/
+assets/icon/app_icon_old.png

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/platform/platform_capabilities.dart';
 import '../../../data/models/wifi_info.dart';
 import '../../../data/models/ping_result.dart';
 import '../../../core/utils/signal_utils.dart';
@@ -33,7 +34,25 @@ class DashboardScreen extends ConsumerWidget {
           if (nullTicks < 2) {
             return const _LoadingView();
           }
-          return const _DisconnectedView();
+          // Check if ping data is available — if so, show dashboard
+          // with partial data (WiFi info unavailable but network works).
+          // This handles iOS where WiFi RSSI may not be accessible.
+          final hasPingData = pingAsync.valueOrNull != null;
+          if (!hasPingData) {
+            return const _DisconnectedView();
+          }
+          return _ConnectedDashboard(
+            wifi: null,
+            pingAsync: pingAsync,
+            signalHistory: signalHistory,
+            latencyHistory: latencyHistory,
+            jitterHistory: jitterHistory,
+            rxHistory: rxHistory,
+            txHistory: txHistory,
+            pktLossHistory: pktLossHistory,
+            stabilityScore: stabilityScore,
+            stabilityHistory: stabilityHistory,
+          );
         }
         return _ConnectedDashboard(
           wifi: wifi,
@@ -55,7 +74,7 @@ class DashboardScreen extends ConsumerWidget {
 }
 
 class _ConnectedDashboard extends StatelessWidget {
-  final WifiInfo wifi;
+  final WifiInfo? wifi;
   final AsyncValue<PingResult> pingAsync;
   final List<double?> signalHistory;
   final List<double?> latencyHistory;
@@ -90,20 +109,22 @@ class _ConnectedDashboard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
             child: _NetworkBadge(
-              ssid: wifi.ssid,
-              frequency: wifi.frequency,
+              ssid: wifi?.ssid ?? 'Connected',
+              frequency: wifi?.frequency,
             ),
           ),
-          // Signal hero
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: SignalHero(
-              rssi: wifi.rssi,
-              rssiEstimated: wifi.rssiEstimated,
-              frequency: wifi.frequency,
-              signalHistory: signalHistory,
+          // Signal hero — hide when signal data is unavailable
+          // (iOS with signalStrength=0 returns rssi=-100 estimated)
+          if (wifi != null && !(wifi!.rssiEstimated && wifi!.rssi <= -100))
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: SignalHero(
+                rssi: wifi!.rssi,
+                rssiEstimated: wifi!.rssiEstimated,
+                frequency: wifi!.frequency,
+                signalHistory: signalHistory,
+              ),
             ),
-          ),
           const SizedBox(height: 16),
           // Row 1: Latency + Stability
           Padding(
@@ -153,25 +174,27 @@ class _ConnectedDashboard extends StatelessWidget {
             ),
             ),
           ),
-          const SizedBox(height: 12),
-          // Row 2: Rx Speed + Tx Speed
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _buildRxCard(),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildTxCard(),
-                ),
-              ],
+          // Row 2: Rx Speed + Tx Speed (Android only — iOS has no link speed APIs)
+          if (PlatformCapabilities.hasLinkSpeed) ...[
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _buildRxCard(),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _buildTxCard(),
+                  ),
+                ],
+              ),
+              ),
             ),
-            ),
-          ),
+          ],
           const SizedBox(height: 12),
           // Row 3: Jitter + Packet Loss
           Padding(
@@ -245,7 +268,7 @@ class _ConnectedDashboard extends StatelessWidget {
   }
 
   Widget _buildRxCard() {
-    final rx = wifi.rxLinkSpeed;
+    final rx = wifi?.rxLinkSpeed;
     final rxColor = _linkSpeedColor(rx);
     return LiveMetricCard(
       label: 'Rx Speed',
@@ -260,7 +283,7 @@ class _ConnectedDashboard extends StatelessWidget {
   }
 
   Widget _buildTxCard() {
-    final tx = wifi.txLinkSpeed;
+    final tx = wifi?.txLinkSpeed;
     final txColor = _linkSpeedColor(tx);
     return LiveMetricCard(
       label: 'Tx Speed',
@@ -307,7 +330,7 @@ class _ConnectedDashboard extends StatelessWidget {
       isLive: true,
       buildExplanation: () => _stabilityExplanation(
         score,
-        rssi: wifi.rssi,
+        rssi: wifi?.rssi,
         latency: latency,
       ),
     );

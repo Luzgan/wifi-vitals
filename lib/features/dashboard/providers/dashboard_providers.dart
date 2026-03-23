@@ -15,12 +15,11 @@ final _liveTickProvider =
     StreamProvider<(WifiInfo?, PingResult)>((ref) async* {
   final wifiService = ref.watch(wifiInfoServiceProvider);
   final pingService = ref.watch(pingServiceProvider);
+  const fallbackPing = PingResult(averageLatency: null, packetLoss: 100, jitter: null);
   while (true) {
     final results = await Future.wait([
-      wifiService.getCurrentWifiInfo(),
-      pingService.measureLatency(count: 3).catchError(
-        (_) => const PingResult(averageLatency: null, packetLoss: 100, jitter: null),
-      ),
+      wifiService.getCurrentWifiInfo().catchError((_) => null),
+      pingService.measureLatency(count: 3).catchError((_) => fallbackPing),
     ]);
     yield (results[0] as WifiInfo?, results[1] as PingResult);
     await Future.delayed(const Duration(seconds: 3));
@@ -40,11 +39,14 @@ final livePingProvider = Provider<AsyncValue<PingResult>>((ref) {
 
 // Tracks consecutive null-wifi ticks. Used by dashboard to show loading
 // until first data arrives, and only show disconnected after 2 null ticks.
+// Listens to _liveTickProvider (not liveWifiInfoProvider) because ref.listen
+// skips notifications when the value is unchanged (AsyncData(null) == AsyncData(null)),
+// which would prevent the counter from incrementing on repeated null ticks.
 final nullWifiTickCountProvider = StateNotifierProvider<_NullWifiTickNotifier, int>((ref) {
   final notifier = _NullWifiTickNotifier();
-  ref.listen(liveWifiInfoProvider, (_, next) {
-    next.whenData((wifi) {
-      if (wifi == null) {
+  ref.listen(_liveTickProvider, (_, next) {
+    next.whenData((data) {
+      if (data.$1 == null) {
         notifier.increment();
       } else {
         notifier.reset();

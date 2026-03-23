@@ -8,7 +8,9 @@ class WifiPlatformChannel {
       final result =
           await _channel.invokeMapMethod<String, dynamic>('getWifiInfo');
       return result;
-    } on PlatformException {
+    } catch (_) {
+      // Catches PlatformException, MissingPluginException, and any other
+      // errors (e.g. plugin not yet registered during engine startup).
       return null;
     }
   }

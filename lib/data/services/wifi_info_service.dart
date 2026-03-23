@@ -10,7 +10,10 @@ class WifiInfoService {
   WifiInfoService({WifiPlatformChannel? channel})
       : _channel = channel ?? WifiPlatformChannel();
 
-  Future<bool> ensurePermissions() async {
+  /// Request location permission (call once, e.g. on startup).
+  /// Do NOT call from a polling loop — the system dialog blocks the
+  /// iOS main thread run loop, which freezes all Dart timers.
+  Future<bool> requestPermissions() async {
     var status = await Permission.location.status;
     if (status.isGranted) return true;
     status = await Permission.location.request();
@@ -18,9 +21,10 @@ class WifiInfoService {
   }
 
   Future<WifiInfo?> getCurrentWifiInfo() async {
-    final hasPermission = await ensurePermissions();
-    if (!hasPermission) return null;
-
+    // Don't check permissions here — just try the call.
+    // Permission is requested once at startup in app.dart.
+    // Checking status can also block on iOS if the permission dialog
+    // is active on the main thread.
     final raw = await _channel.getWifiInfo();
     if (raw == null) return null;
 
@@ -54,9 +58,6 @@ class WifiInfoService {
   /// Returns null if scan fails or no WiFi connection.
   Future<int?> getChannelCongestion() async {
     if (!PlatformCapabilities.hasWifiScan) return null;
-
-    final hasPermission = await ensurePermissions();
-    if (!hasPermission) return null;
 
     // Get current connection info
     final wifi = await getCurrentWifiInfo();

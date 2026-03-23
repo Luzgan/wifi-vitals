@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/platform/platform_capabilities.dart';
 import '../data/services/drift_correction_service.dart';
 import '../providers/heatmap_providers.dart';
 import 'widgets/path_painter.dart';
@@ -182,18 +183,19 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  _SensorChip(
-                    label: 'Baro',
-                    available: state.hasBarometer,
-                    onTap: () => _showSensorInfo(
-                      context,
-                      'Barometer',
-                      state.hasBarometer,
-                      'Detects floor changes via air pressure. '
-                          'Without it, all measurements are recorded '
-                          'on floor 0 — multi-floor mapping is unavailable.',
+                  if (PlatformCapabilities.enableMultiFloor)
+                    _SensorChip(
+                      label: 'Baro',
+                      available: state.hasBarometer,
+                      onTap: () => _showSensorInfo(
+                        context,
+                        'Barometer',
+                        state.hasBarometer,
+                        'Detects floor changes via air pressure. '
+                            'Without it, all measurements are recorded '
+                            'on floor 0 — multi-floor mapping is unavailable.',
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -217,25 +219,27 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                       color: const Color(0xFF1A1A2E).withValues(alpha: 0.5),
                     ),
                   ),
-                  const SizedBox(width: 16),
-                  Icon(Icons.layers_rounded,
-                      size: 16,
-                      color: state.hasBarometer
-                          ? const Color(0xFF1A1A2E).withValues(alpha: 0.4)
-                          : const Color(0xFFFF5252).withValues(alpha: 0.5)),
-                  const SizedBox(width: 4),
-                  Text(
-                    state.hasBarometer
-                        ? 'Floor ${state.floor}'
-                        : 'Floor N/A',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: state.hasBarometer
-                          ? const Color(0xFF1A1A2E).withValues(alpha: 0.5)
-                          : const Color(0xFFFF5252).withValues(alpha: 0.5),
+                  if (PlatformCapabilities.enableMultiFloor) ...[
+                    const SizedBox(width: 16),
+                    Icon(Icons.layers_rounded,
+                        size: 16,
+                        color: state.hasBarometer
+                            ? const Color(0xFF1A1A2E).withValues(alpha: 0.4)
+                            : const Color(0xFFFF5252).withValues(alpha: 0.5)),
+                    const SizedBox(width: 4),
+                    Text(
+                      state.hasBarometer
+                          ? 'Floor ${state.floor}'
+                          : 'Floor N/A',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: state.hasBarometer
+                            ? const Color(0xFF1A1A2E).withValues(alpha: 0.5)
+                            : const Color(0xFFFF5252).withValues(alpha: 0.5),
+                      ),
                     ),
-                  ),
+                  ],
                   if (state.points.isNotEmpty) ...[
                     const SizedBox(width: 16),
                     Icon(
