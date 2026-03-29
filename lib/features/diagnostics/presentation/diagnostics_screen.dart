@@ -21,9 +21,12 @@ class DiagnosticsScreen extends ConsumerWidget {
     final pingAsync = ref.watch(livePingProvider);
     final dnsAsync = ref.watch(dnsResultsProvider);
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-      children: [
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+          children: [
         const Text(
           'Diagnostics',
           style: TextStyle(
@@ -122,6 +125,8 @@ class DiagnosticsScreen extends ConsumerWidget {
           ),
         ),
       ],
+    ),
+      ),
     );
   }
 }

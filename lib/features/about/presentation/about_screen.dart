@@ -28,9 +28,12 @@ class _AboutScreenState extends State<AboutScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 28, 20, 40),
-      children: [
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 28, 20, 40),
+          children: [
         // ── App identity ──
         Center(
           child: Column(
@@ -163,6 +166,8 @@ class _AboutScreenState extends State<AboutScreen> {
           ),
         ),
       ],
+    ),
+      ),
     );
   }
 
