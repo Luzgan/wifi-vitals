@@ -99,6 +99,8 @@ The compass plugin sends at most 31 readings per second. At that rate the direct
 
 On an Android phone without a magnetometer the compass plugin reports north all the time instead of an error. So the app checks the magnetometer itself and ignores the compass plugin when there is none.
 
+After more than half a second without gyroscope readings, for example because the app was hidden, turns may be missing. Then the next compass reading is taken as it is.
+
 If the first compass reading comes after the first step, it must not turn the map against the part already drawn. The difference at that moment is then kept for the whole survey.
 
 ## 4. Where is the phone now?

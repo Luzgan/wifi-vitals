@@ -67,7 +67,9 @@ class ConnectionNotices extends ConsumerWidget {
               if (problem == LocationProblem.blocked) {
                 await openAppSettings();
               } else {
-                await Permission.locationWhenInUse.request();
+                final status = await Permission.locationWhenInUse.request();
+                // Android shows no question once it was refused for good.
+                if (status.isPermanentlyDenied) await openAppSettings();
               }
               ref.invalidate(locationProblemProvider);
             },

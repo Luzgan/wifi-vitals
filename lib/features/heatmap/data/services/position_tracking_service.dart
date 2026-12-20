@@ -131,8 +131,6 @@ class PositionTrackingService {
   /// Go on from the position where [pause] was called.
   void resume() {
     _forgetLastSteps();
-    // The phone may have been in the background, where sensors are silent.
-    headingFilter.alignToNextCompass();
     listenToSteps();
   }
 

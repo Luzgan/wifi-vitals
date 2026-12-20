@@ -20,7 +20,8 @@ class HeadingFilter {
   /// Share of the old heading that is kept on every compass reading.
   final double alpha;
 
-  /// Gyroscope readings further apart than this are not used.
+  /// After a longer gap than this, turns may have been missed. The gyroscope
+  /// reading is not used, and the next compass reading is taken as it is.
   static const _maxGyroGapSec = 0.5;
 
   double _headingRad = 0;
@@ -50,10 +51,6 @@ class HeadingFilter {
   /// now must not turn the rest of the walk against the part already drawn.
   void markStep() => _hasWalked = true;
 
-  /// Use the next compass reading as it is. Call after a break in which turns
-  /// may have been missed.
-  void alignToNextCompass() => _alignToNextCompass = true;
-
   void updateCompass(double compassRad) {
     if (!_hasCompassReference) {
       _hasCompassReference = true;
@@ -80,7 +77,9 @@ class HeadingFilter {
   void updateGyro(double yawRadPerSec, int timestampUs) {
     if (_lastGyroTimestampUs > 0) {
       final dtSec = (timestampUs - _lastGyroTimestampUs) / 1e6;
-      if (dtSec > 0 && dtSec < _maxGyroGapSec) {
+      if (dtSec >= _maxGyroGapSec) {
+        _alignToNextCompass = true;
+      } else if (dtSec > 0) {
         _headingRad = _normalize(_headingRad + yawRadPerSec * dtSec);
       }
     }

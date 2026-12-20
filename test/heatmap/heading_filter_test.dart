@@ -57,9 +57,10 @@ void main() {
       expect(filter.headingDeg, closeTo(90, 1));
     });
 
-    test('after a break the next reading is used as it is', () {
+    test('after a gap in the sensors the next reading is used as it is', () {
       filter.updateCompass(0);
-      filter.alignToNextCompass();
+      filter.updateGyro(0, 1000000);
+      filter.updateGyro(0, 9000000); // the app was hidden for 8 seconds
       filter.updateCompass(math.pi / 2);
       expect(filter.headingDeg, closeTo(90, 0.1));
       filter.updateCompass(0);

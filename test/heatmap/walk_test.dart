@@ -117,6 +117,19 @@ void main() {
     expect(service.stepCount, inInclusiveRange(18, 20));
   });
 
+  test('a bent compass during a short pause does not turn the path', () async {
+    final phone = FakePhone();
+    await begin(phone);
+    await phone.walk(10);
+    service.pause();
+    await phone.settle();
+    service.resume();
+    service.onCompassReading(80); // one wrong reading next to a fridge
+    await phone.settle();
+    await phone.walk(10);
+    expectAt(0, 20 * stepLength, within: 1);
+  });
+
   test('stopping turns every sensor off and keeps the position', () async {
     final phone = FakePhone();
     await begin(phone);
