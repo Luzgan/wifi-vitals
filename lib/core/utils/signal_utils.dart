@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
-enum SignalQuality { excellent, good, fair, poor, noSignal }
+enum SignalQuality { excellent, good, fair, poor, veryWeak }
 
 SignalQuality rssiToQuality(int rssi) {
   if (rssi >= -50) return SignalQuality.excellent;
   if (rssi >= -60) return SignalQuality.good;
   if (rssi >= -70) return SignalQuality.fair;
   if (rssi >= -80) return SignalQuality.poor;
-  return SignalQuality.noSignal;
+  return SignalQuality.veryWeak;
 }
 
 double rssiToPercentage(int rssi) {
@@ -25,8 +25,8 @@ Color qualityColor(SignalQuality quality) {
       return const Color(0xFFFF9100);
     case SignalQuality.poor:
       return const Color(0xFFFF5252);
-    case SignalQuality.noSignal:
-      return const Color(0xFFBDBDBD);
+    case SignalQuality.veryWeak:
+      return const Color(0xFFD50000);
   }
 }
 
@@ -40,8 +40,8 @@ String qualityLabel(SignalQuality quality) {
       return 'Fair';
     case SignalQuality.poor:
       return 'Poor';
-    case SignalQuality.noSignal:
-      return 'No Signal';
+    case SignalQuality.veryWeak:
+      return 'Very weak';
   }
 }
 
@@ -55,16 +55,19 @@ String qualityDescription(SignalQuality quality) {
       return 'Signal may be unstable';
     case SignalQuality.poor:
       return 'Signal is weak';
-    case SignalQuality.noSignal:
-      return 'No WiFi connection detected';
+    case SignalQuality.veryWeak:
+      return 'Almost out of range';
   }
 }
 
-int frequencyToChannel(int freq) {
-  if (freq >= 2412 && freq <= 2484) return (freq - 2412) ~/ 5 + 1;
-  if (freq >= 5170 && freq <= 5825) return (freq - 5170) ~/ 5 + 34;
-  if (freq >= 5955 && freq <= 7115) return (freq - 5955) ~/ 5 + 1;
-  return -1;
+/// Channel number for a frequency in MHz. Null when it is not a WiFi channel.
+int? frequencyToChannel(int freq) {
+  if (freq == 2484) return 14;
+  if (freq >= 2412 && freq <= 2472) return (freq - 2407) ~/ 5;
+  if (freq >= 5160 && freq <= 5895) return (freq - 5000) ~/ 5;
+  if (freq == 5935) return 2;
+  if (freq >= 5955 && freq <= 7115) return (freq - 5950) ~/ 5;
+  return null;
 }
 
 String frequencyToBand(int freq) {

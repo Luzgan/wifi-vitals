@@ -38,7 +38,8 @@ class SignalHero extends StatelessWidget {
       max: -30,
       unit: 'dBm',
       zones: const [
-        GaugeZone(start: -90, end: -70, color: Color(0xFFFF5252), label: 'Poor'),
+        GaugeZone(start: -90, end: -80, color: Color(0xFFD50000), label: 'Very weak'),
+        GaugeZone(start: -80, end: -70, color: Color(0xFFFF5252), label: 'Poor'),
         GaugeZone(start: -70, end: -60, color: Color(0xFFFF9100), label: 'Fair'),
         GaugeZone(start: -60, end: -50, color: Color(0xFF64DD17), label: 'Good'),
         GaugeZone(start: -50, end: -30, color: Color(0xFF00C853), label: 'Excellent'),
@@ -73,7 +74,7 @@ class SignalHero extends StatelessWidget {
           plain(', your signal is weak. You may experience frequent drops and choppy video calls. '
               'Try moving closer to your router.'),
         ]));
-      case SignalQuality.noSignal:
+      case SignalQuality.veryWeak:
         items.add(richLine([
           plain('At '),
           highlight('$rssi dBm'),
@@ -212,7 +213,9 @@ class SignalHero extends StatelessWidget {
               child: MiniBarChart(
                 values: signalHistory,
                 colorForValue: (v) =>
-                    qualityColor(rssiToQuality(v?.toInt() ?? -100)),
+                    v == null
+                        ? const Color(0xFFBDBDBD)
+                        : qualityColor(rssiToQuality(v.toInt())),
                 height: 24,
                 rangeMin: -100,
                 rangeMax: -30,

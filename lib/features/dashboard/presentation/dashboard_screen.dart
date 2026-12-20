@@ -3,9 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/platform/platform_capabilities.dart';
 import '../../../data/models/wifi_info.dart';
 import '../../../data/models/ping_result.dart';
+import '../../../data/services/wifi_info_service.dart';
 import '../../../core/utils/signal_utils.dart';
 import '../providers/dashboard_providers.dart';
+import '../providers/metric_history.dart';
 
+import 'widgets/connection_notices.dart';
 import 'widgets/signal_hero.dart';
 import 'widgets/live_metric_card.dart';
 import 'widgets/explanation_sheet.dart';
@@ -15,69 +18,36 @@ class DashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final wifiAsync = ref.watch(liveWifiInfoProvider);
-    final pingAsync = ref.watch(livePingProvider);
-    final signalHistory = ref.watch(signalHistoryProvider);
-    final latencyHistory = ref.watch(latencyHistoryProvider);
-    final jitterHistory = ref.watch(jitterHistoryProvider);
-    final rxHistory = ref.watch(rxSpeedHistoryProvider);
-    final txHistory = ref.watch(txSpeedHistoryProvider);
-    final pktLossHistory = ref.watch(packetLossHistoryProvider);
-    final stabilityScore = ref.watch(stabilityScoreProvider);
-    final stabilityHistory = ref.watch(stabilityHistoryProvider);
-    final nullTicks = ref.watch(nullWifiTickCountProvider);
+    final tick = ref.watch(liveTickProvider);
+    if (tick == null) return const _LoadingView();
 
-    return wifiAsync.when(
-      data: (wifi) {
-        if (wifi == null || wifi.ssid.isEmpty) {
-          // Grace period: show loading until 2 consecutive null ticks
-          if (nullTicks < 2) {
-            return const _LoadingView();
-          }
-          return const _DisconnectedView();
-        }
-        return _ConnectedDashboard(
-          wifi: wifi,
-          pingAsync: pingAsync,
-          signalHistory: signalHistory,
-          latencyHistory: latencyHistory,
-          jitterHistory: jitterHistory,
-          rxHistory: rxHistory,
-          txHistory: txHistory,
-          pktLossHistory: pktLossHistory,
-          stabilityScore: stabilityScore,
-          stabilityHistory: stabilityHistory,
-        );
-      },
-      loading: () => const _LoadingView(),
-      error: (_, _) => const _DisconnectedView(),
+    final wifi = tick.wifi;
+    if (wifi == null) {
+      // One missed round can be a hiccup.
+      return tick.roundsWithoutWifi < 2
+          ? const _LoadingView()
+          : const _DisconnectedView();
+    }
+    return _ConnectedDashboard(
+      wifi: wifi,
+      ping: tick.ping,
+      packetLoss: tick.packetLoss,
+      history: tick.history,
     );
   }
 }
 
 class _ConnectedDashboard extends StatelessWidget {
-  final WifiInfo? wifi;
-  final AsyncValue<PingResult> pingAsync;
-  final List<double?> signalHistory;
-  final List<double?> latencyHistory;
-  final List<double?> jitterHistory;
-  final List<double?> rxHistory;
-  final List<double?> txHistory;
-  final List<double?> pktLossHistory;
-  final double? stabilityScore;
-  final List<double?> stabilityHistory;
+  final WifiInfo wifi;
+  final PingResult ping;
+  final double? packetLoss;
+  final MetricHistory history;
 
   const _ConnectedDashboard({
     required this.wifi,
-    required this.pingAsync,
-    required this.signalHistory,
-    required this.latencyHistory,
-    required this.jitterHistory,
-    required this.rxHistory,
-    required this.txHistory,
-    required this.pktLossHistory,
-    required this.stabilityScore,
-    required this.stabilityHistory,
+    required this.ping,
+    required this.packetLoss,
+    required this.history,
   });
 
   @override
@@ -94,20 +64,26 @@ class _ConnectedDashboard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
             child: _NetworkBadge(
-              ssid: wifi?.ssid ?? 'Connected',
-              frequency: wifi?.frequency,
+              ssid: wifi.ssid == WifiInfoService.unknownSsid
+                  ? 'Connected'
+                  : wifi.ssid,
+              frequency: wifi.frequency,
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: ConnectionNotices(wifi: wifi),
           ),
           // Signal hero — hide when signal data is unavailable
           // (iOS with signalStrength=0 returns rssi=-100 estimated)
-          if (wifi != null && !(wifi!.rssiEstimated && wifi!.rssi <= -100))
+          if (!(wifi.rssiEstimated && wifi.rssi <= -100))
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: SignalHero(
-                rssi: wifi!.rssi,
-                rssiEstimated: wifi!.rssiEstimated,
-                frequency: wifi!.frequency,
-                signalHistory: signalHistory,
+                rssi: wifi.rssi,
+                rssiEstimated: wifi.rssiEstimated,
+                frequency: wifi.frequency,
+                signalHistory: history.signal,
               ),
             ),
           const SizedBox(height: 16),
@@ -119,36 +95,15 @@ class _ConnectedDashboard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: pingAsync.when(
-                    data: (ping) {
-                      final latColor = _latencyColor(ping.averageLatency);
-                      return LiveMetricCard(
-                        label: 'Latency',
-                        value: ping.averageLatency?.toStringAsFixed(0) ?? '--',
-                        unit: 'ms',
-                        color: latColor,
-                        colorForValue: _latencyColor,
-                        history: latencyHistory,
-                        isLive: true,
-                        buildExplanation: () => _latencyExplanation(ping.averageLatency),
-                      );
-                    },
-                    loading: () => LiveMetricCard(
-                      label: 'Latency',
-                      value: '--',
-                      unit: 'ms',
-                      color: const Color(0xFF00C853),
-                      colorForValue: _latencyColor,
-                      isLive: false,
-                    ),
-                    error: (_, _) => LiveMetricCard(
-                      label: 'Latency',
-                      value: '--',
-                      unit: 'ms',
-                      color: const Color(0xFF00C853),
-                      colorForValue: _latencyColor,
-                      isLive: false,
-                    ),
+                  child: LiveMetricCard(
+                    label: 'Latency',
+                    value: ping.averageLatency?.toStringAsFixed(0),
+                    unit: 'ms',
+                    color: _latencyColor(ping.averageLatency),
+                    colorForValue: _latencyColor,
+                    history: history.latency,
+                    buildExplanation: () =>
+                        _latencyExplanation(ping.averageLatency),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -189,58 +144,26 @@ class _ConnectedDashboard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: pingAsync.when(
-                    data: (ping) {
-                      final jitColor = _jitterColor(ping.jitter);
-                      return LiveMetricCard(
-                        label: 'Jitter',
-                        value: ping.jitter?.toStringAsFixed(1) ?? '--',
-                        unit: 'ms',
-                        color: jitColor,
-                        colorForValue: _jitterColor,
-                        history: jitterHistory,
-                        isLive: true,
-                        buildExplanation: () => _jitterExplanation(ping.jitter),
-                      );
-                    },
-                    loading: () => LiveMetricCard(
-                      label: 'Jitter',
-                      value: '--',
-                      unit: 'ms',
-                      color: const Color(0xFF00C853),
-                      colorForValue: _jitterColor,
-                      isLive: false,
-                    ),
-                    error: (_, _) => LiveMetricCard(
-                      label: 'Jitter',
-                      value: '--',
-                      unit: 'ms',
-                      color: const Color(0xFF00C853),
-                      colorForValue: _jitterColor,
-                      isLive: false,
-                    ),
+                  child: LiveMetricCard(
+                    label: 'Jitter',
+                    value: ping.jitter?.toStringAsFixed(1),
+                    unit: 'ms',
+                    color: _jitterColor(ping.jitter),
+                    colorForValue: _jitterColor,
+                    history: history.jitter,
+                    buildExplanation: () => _jitterExplanation(ping.jitter),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: pingAsync.when(
-                    data: (ping) => _buildPacketLossCard(ping.packetLoss),
-                    loading: () => LiveMetricCard(
-                      label: 'Pkt Loss',
-                      value: '--',
-                      unit: '%',
-                      color: const Color(0xFF00C853),
-                      colorForValue: _packetLossColor,
-                      isLive: false,
-                    ),
-                    error: (_, _) => LiveMetricCard(
-                      label: 'Pkt Loss',
-                      value: '--',
-                      unit: '%',
-                      color: const Color(0xFF00C853),
-                      colorForValue: _packetLossColor,
-                      isLive: false,
-                    ),
+                  child: LiveMetricCard(
+                    label: 'Pkt Loss',
+                    value: packetLoss?.toStringAsFixed(0),
+                    unit: '%',
+                    color: _packetLossColor(packetLoss),
+                    colorForValue: _packetLossColor,
+                    history: history.packetLoss,
+                    buildExplanation: () => _packetLossExplanation(packetLoss),
                   ),
                 ),
               ],
@@ -255,70 +178,47 @@ class _ConnectedDashboard extends StatelessWidget {
   }
 
   Widget _buildRxCard() {
-    final rx = wifi?.rxLinkSpeed;
-    final rxColor = _linkSpeedColor(rx);
+    final rx = wifi.rxLinkSpeed;
     return LiveMetricCard(
       label: 'Rx Speed',
-      value: rx?.toStringAsFixed(0) ?? '--',
+      value: rx?.toStringAsFixed(0),
       unit: 'Mbps',
-      color: rxColor,
+      color: _linkSpeedColor(rx),
       colorForValue: _linkSpeedColor,
-      history: rxHistory,
-      isLive: true,
+      history: history.rxSpeed,
       buildExplanation: () => _rxExplanation(rx),
     );
   }
 
   Widget _buildTxCard() {
-    final tx = wifi?.txLinkSpeed;
-    final txColor = _linkSpeedColor(tx);
+    final tx = wifi.txLinkSpeed;
     return LiveMetricCard(
       label: 'Tx Speed',
-      value: tx?.toStringAsFixed(0) ?? '--',
+      value: tx?.toStringAsFixed(0),
       unit: 'Mbps',
-      color: txColor,
+      color: _linkSpeedColor(tx),
       colorForValue: _linkSpeedColor,
-      history: txHistory,
-      isLive: true,
+      history: history.txSpeed,
       buildExplanation: () => _txExplanation(tx),
     );
   }
 
-  Widget _buildPacketLossCard(double packetLoss) {
-    final color = _packetLossColor(packetLoss);
-    return LiveMetricCard(
-      label: 'Pkt Loss',
-      value: packetLoss.toStringAsFixed(0),
-      unit: '%',
-      color: color,
-      colorForValue: _packetLossColor,
-      history: pktLossHistory,
-      isLive: true,
-      buildExplanation: () => _packetLossExplanation(packetLoss),
-    );
-  }
-
   Widget _buildStabilityCard() {
-    final score = stabilityScore;
+    final score = history.stability.last;
     if (score == null) {
-      // Still collecting data — show progress
-      final ticks = stabilityHistory.length;
-      return _StabilityCollectingCard(ticks: ticks);
+      return _StabilityCollectingCard(ticks: history.stability.length);
     }
-    final color = _stabilityColor(score);
-    final latency = pingAsync.valueOrNull?.averageLatency;
     return LiveMetricCard(
       label: 'Stability',
       value: score.toStringAsFixed(0),
       unit: '/100',
-      color: color,
+      color: _stabilityColor(score),
       colorForValue: _stabilityColor,
-      history: stabilityHistory,
-      isLive: true,
+      history: history.stability,
       buildExplanation: () => _stabilityExplanation(
         score,
-        rssi: wifi?.rssi,
-        latency: latency,
+        rssi: wifi.rssi,
+        latency: ping.averageLatency,
       ),
     );
   }
@@ -334,7 +234,7 @@ class _StabilityCollectingCard extends StatelessWidget {
     final dots = ticks.clamp(0, 3);
     final hint = ticks == 0
         ? 'Waiting for data...'
-        : 'Collecting $ticks/3...';
+        : 'Collecting $dots/3...';
 
     // Matches LiveMetricCard layout exactly: bar(24) + pb(10) + label + gap(5) + value(26h) + gap(4) + minmax(10h)
     return Container(
@@ -512,8 +412,10 @@ class _DisconnectedView extends StatelessWidget {
 
 // ── Color functions ──
 
+const _noValueColor = Color(0xFFBDBDBD);
+
 Color _latencyColor(double? latency) {
-  if (latency == null) return const Color(0xFF00C853);
+  if (latency == null) return _noValueColor;
   if (latency < 20) return const Color(0xFF00C853);
   if (latency < 50) return const Color(0xFF64DD17);
   if (latency < 100) return const Color(0xFFFF9100);
@@ -521,7 +423,7 @@ Color _latencyColor(double? latency) {
 }
 
 Color _jitterColor(double? jitter) {
-  if (jitter == null) return const Color(0xFF00C853);
+  if (jitter == null) return _noValueColor;
   if (jitter < 5) return const Color(0xFF00C853);
   if (jitter < 15) return const Color(0xFF64DD17);
   if (jitter < 30) return const Color(0xFFFF9100);
@@ -529,7 +431,7 @@ Color _jitterColor(double? jitter) {
 }
 
 Color _linkSpeedColor(double? speed) {
-  if (speed == null) return const Color(0xFF00C853);
+  if (speed == null) return _noValueColor;
   if (speed >= 300) return const Color(0xFF00C853);
   if (speed >= 100) return const Color(0xFF64DD17);
   if (speed >= 50) return const Color(0xFFFF9100);
@@ -537,7 +439,7 @@ Color _linkSpeedColor(double? speed) {
 }
 
 Color _packetLossColor(double? loss) {
-  if (loss == null) return const Color(0xFF00C853);
+  if (loss == null) return _noValueColor;
   if (loss <= 0) return const Color(0xFF00C853);
   if (loss < 2) return const Color(0xFF64DD17);
   if (loss < 5) return const Color(0xFFFF9100);
@@ -545,7 +447,7 @@ Color _packetLossColor(double? loss) {
 }
 
 Color _stabilityColor(double? score) {
-  if (score == null) return const Color(0xFF00C853);
+  if (score == null) return _noValueColor;
   if (score >= 80) return const Color(0xFF00C853);
   if (score >= 60) return const Color(0xFF64DD17);
   if (score >= 40) return const Color(0xFFFF9100);
@@ -737,25 +639,32 @@ List<ExplanationItem> _txExplanation(double? tx) {
   return items;
 }
 
-List<ExplanationItem> _packetLossExplanation(double packetLoss) {
+List<ExplanationItem> _packetLossExplanation(double? packetLoss) {
   final items = <ExplanationItem>[
     richLine([
-      plain('Packet loss shows the percentage of data packets that '
-          'don\'t reach their destination. Even small amounts matter.'),
+      plain('Packet loss is the share of pings that got no answer, counted '
+          'over the last 100 pings. Even a few percent matter.'),
     ]),
-    ExplanationGauge(
-      value: packetLoss,
-      min: 0,
-      max: 10,
-      unit: '%',
-      zones: const [
-        GaugeZone(start: 0, end: 0.5, color: Color(0xFF00C853), label: 'Excellent'),
-        GaugeZone(start: 0.5, end: 2, color: Color(0xFF64DD17), label: 'Good'),
-        GaugeZone(start: 2, end: 5, color: Color(0xFFFF9100), label: 'Fair'),
-        GaugeZone(start: 5, end: 10, color: Color(0xFFFF5252), label: 'Poor'),
-      ],
-    ),
   ];
+  if (packetLoss == null) {
+    items.add(richLine([
+      plain('The value appears after 25 pings. That takes about half a '
+          'minute.'),
+    ]));
+    return items;
+  }
+  items.add(ExplanationGauge(
+    value: packetLoss,
+    min: 0,
+    max: 10,
+    unit: '%',
+    zones: const [
+      GaugeZone(start: 0, end: 0.5, color: Color(0xFF00C853), label: 'Excellent'),
+      GaugeZone(start: 0.5, end: 2, color: Color(0xFF64DD17), label: 'Good'),
+      GaugeZone(start: 2, end: 5, color: Color(0xFFFF9100), label: 'Fair'),
+      GaugeZone(start: 5, end: 10, color: Color(0xFFFF5252), label: 'Poor'),
+    ],
+  ));
   final val = packetLoss.toStringAsFixed(0);
   if (packetLoss <= 0) {
     items.add(richLine([

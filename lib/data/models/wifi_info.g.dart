@@ -24,6 +24,7 @@ _$WifiInfoImpl _$$WifiInfoImplFromJson(Map<String, dynamic> json) =>
       wifiStandard: json['wifiStandard'] as String?,
       ipAddress: json['ipAddress'] as String?,
       hasInternet: json['hasInternet'] as bool? ?? true,
+      inUse: json['inUse'] as bool? ?? true,
     );
 
 Map<String, dynamic> _$$WifiInfoImplToJson(_$WifiInfoImpl instance) =>
@@ -44,4 +45,5 @@ Map<String, dynamic> _$$WifiInfoImplToJson(_$WifiInfoImpl instance) =>
       'wifiStandard': instance.wifiStandard,
       'ipAddress': instance.ipAddress,
       'hasInternet': instance.hasInternet,
+      'inUse': instance.inUse,
     };

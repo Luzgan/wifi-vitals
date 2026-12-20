@@ -141,7 +141,7 @@ class _ExpandedContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final quality = stats != null
         ? rssiToQuality(stats!.avgRssi)
-        : SignalQuality.noSignal;
+        : SignalQuality.veryWeak;
     final qColor = qualityColor(quality);
     final qLabel = qualityLabel(quality);
 

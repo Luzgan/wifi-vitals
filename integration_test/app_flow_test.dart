@@ -45,7 +45,8 @@ class FakePingService extends PingService {
   }) async {
     return const PingResult(
       averageLatency: 14.2,
-      packetLoss: 0.0,
+      sent: 3,
+      received: 3,
       jitter: 2.3,
     );
   }

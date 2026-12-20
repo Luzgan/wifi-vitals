@@ -33,6 +33,8 @@ class WifiInfoHandler(private val context: Context) : MethodChannel.MethodCallHa
                     return
                 }
                 val hasInternet = wifi.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                val inUse = cm.getNetworkCapabilities(cm.activeNetwork)
+                    ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
 
                 val rawSsid = info.ssid?.removeSurrounding("\"")
                 // Use SSID if available; "<unknown ssid>" means permissions issue,
@@ -45,23 +47,10 @@ class WifiInfoHandler(private val context: Context) : MethodChannel.MethodCallHa
                     "${ipInt and 0xFF}.${(ipInt shr 8) and 0xFF}.${(ipInt shr 16) and 0xFF}.${(ipInt shr 24) and 0xFF}"
                 } else null
 
-                // Security from scan results — find our BSSID's capabilities
-                val scanResults = wifiManager.scanResults ?: emptyList()
-                val security = scanResults
+                // The security is only known from the scan results
+                val capabilities = (wifiManager.scanResults ?: emptyList())
                     .firstOrNull { it.BSSID == info.bssid }
                     ?.capabilities
-                    ?.let { caps2 ->
-                        when {
-                            caps2.contains("WPA3") -> "WPA3"
-                            caps2.contains("WPA2") && caps2.contains("WPA3") -> "WPA2/WPA3"
-                            caps2.contains("WPA2") -> "WPA2"
-                            caps2.contains("WPA") -> "WPA"
-                            caps2.contains("WEP") -> "WEP"
-                            caps2.contains("OWE") -> "OWE (Enhanced Open)"
-                            caps2.contains("ESS") && !caps2.contains("WPA") && !caps2.contains("WEP") -> "Open"
-                            else -> caps2
-                        }
-                    }
 
                 val map = hashMapOf<String, Any?>(
                     "ssid" to ssid,
@@ -70,17 +59,17 @@ class WifiInfoHandler(private val context: Context) : MethodChannel.MethodCallHa
                     "linkSpeed" to info.linkSpeed.toDouble(),
                     "frequency" to info.frequency,
                     "networkId" to info.networkId,
-                    "channel" to frequencyToChannel(info.frequency),
                     "ipAddress" to ipAddress,
-                    "security" to security,
+                    "capabilities" to capabilities,
                     "hasInternet" to hasInternet,
+                    "inUse" to inUse,
                 )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     map["txLinkSpeed"] = info.txLinkSpeedMbps.toDouble()
                     map["rxLinkSpeed"] = info.rxLinkSpeedMbps.toDouble()
                     map["maxTxLinkSpeed"] = info.maxSupportedTxLinkSpeedMbps.toDouble()
                     map["maxRxLinkSpeed"] = info.maxSupportedRxLinkSpeedMbps.toDouble()
-                    map["wifiStandard"] = wifiStandardToString(info.wifiStandard)
+                    map["wifiStandard"] = info.wifiStandard
                 }
                 result.success(map)
             }
@@ -99,7 +88,6 @@ class WifiInfoHandler(private val context: Context) : MethodChannel.MethodCallHa
                         "bssid" to sr.BSSID,
                         "frequency" to sr.frequency,
                         "level" to sr.level,
-                        "channel" to frequencyToChannel(sr.frequency),
                     )
                 }
                 result.success(networks)
@@ -116,25 +104,5 @@ class WifiInfoHandler(private val context: Context) : MethodChannel.MethodCallHa
                 it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
                     it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             }
-    }
-
-    private fun wifiStandardToString(standard: Int): String {
-        return when (standard) {
-            4 -> "WiFi 4 (802.11n)"
-            5 -> "WiFi 5 (802.11ac)"
-            6 -> "WiFi 6 (802.11ax)"
-            7 -> "WiFi 6E (802.11ax)"
-            8 -> "WiFi 7 (802.11be)"
-            else -> "Unknown"
-        }
-    }
-
-    private fun frequencyToChannel(freq: Int): Int {
-        return when {
-            freq in 2412..2484 -> (freq - 2412) / 5 + 1
-            freq in 5170..5825 -> (freq - 5170) / 5 + 34
-            freq in 5955..7115 -> (freq - 5955) / 5 + 1
-            else -> -1
-        }
     }
 }

@@ -178,16 +178,18 @@ class HeatmapRecordingNotifier extends StateNotifier<RecordingState> {
     final run = ++_run;
     _keepScreenOn(true);
 
-    final stepLength = await getStepLength();
-    final now = DateTime.now();
-    final session = HeatmapSession(
-      id: const Uuid().v4(),
-      name: 'Survey ${now.month}/${now.day} '
-          '${now.hour}:${now.minute.toString().padLeft(2, '0')}',
-      createdAt: now,
-      stepLength: stepLength,
-    );
+    final double stepLength;
+    final HeatmapSession session;
     try {
+      stepLength = await getStepLength();
+      final now = DateTime.now();
+      session = HeatmapSession(
+        id: const Uuid().v4(),
+        name: 'Survey ${now.month}/${now.day} '
+            '${now.hour}:${now.minute.toString().padLeft(2, '0')}',
+        createdAt: now,
+        stepLength: stepLength,
+      );
       await db.createSession(session);
     } catch (_) {
       _keepScreenOn(false);

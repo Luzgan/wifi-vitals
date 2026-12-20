@@ -4,11 +4,12 @@ import 'mini_bar_chart.dart';
 
 class LiveMetricCard extends StatelessWidget {
   final String label;
-  final String value;
+
+  /// Null when there is nothing to show right now.
+  final String? value;
   final String unit;
   final Color color;
-  final bool isLive;
-  final List<ExplanationItem> Function()? buildExplanation;
+  final List<ExplanationItem> Function() buildExplanation;
   final List<double?> history;
   final Color Function(double?) colorForValue;
 
@@ -20,16 +21,15 @@ class LiveMetricCard extends StatelessWidget {
     required this.color,
     required this.colorForValue,
     this.history = const [],
-    this.isLive = false,
-    this.buildExplanation,
+    required this.buildExplanation,
   });
 
   void _showExplanation(BuildContext context) {
-    final items = buildExplanation!();
+    final items = buildExplanation();
     showExplanationSheet(
       context: context,
       title: label,
-      subtitle: '$value $unit',
+      subtitle: value == null ? 'No value' : '$value $unit',
       subtitleColor: color,
       items: items,
     );
@@ -41,7 +41,9 @@ class LiveMetricCard extends StatelessWidget {
     final minVal = nonNull.isEmpty ? null : nonNull.reduce((a, b) => a < b ? a : b);
     final maxVal = nonNull.isEmpty ? null : nonNull.reduce((a, b) => a > b ? a : b);
 
-    return Container(
+    return GestureDetector(
+      onTap: () => _showExplanation(context),
+      child: Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -70,7 +72,7 @@ class LiveMetricCard extends StatelessWidget {
           // Label with live dot
           Row(
             children: [
-              if (isLive) ...[
+              if (value != null) ...[
                 Container(
                   width: 6,
                   height: 6,
@@ -90,26 +92,21 @@ class LiveMetricCard extends StatelessWidget {
                   letterSpacing: 1,
                 ),
               ),
-              if (buildExplanation != null) ...[
-                const Spacer(),
-                GestureDetector(
-                  onTap: () => _showExplanation(context),
-                  child: Icon(
-                    Icons.info_outline,
-                    size: 15,
-                    color: const Color(0xFF0099FF).withValues(alpha: 0.6),
-                  ),
-                ),
-              ],
+              const Spacer(),
+              Icon(
+                Icons.info_outline,
+                size: 15,
+                color: const Color(0xFF0099FF).withValues(alpha: 0.6),
+              ),
             ],
           ),
           const SizedBox(height: 5),
           // Value
-          RichText(
-            text: TextSpan(
+          Text.rich(
+            TextSpan(
               children: [
                 TextSpan(
-                  text: value,
+                  text: value ?? '--',
                   style: TextStyle(
                     fontSize: 26,
                     fontWeight: FontWeight.w800,
@@ -142,6 +139,7 @@ class LiveMetricCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }
