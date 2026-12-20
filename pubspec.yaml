@@ -12,10 +12,6 @@ dependencies:
 
   # State management
   flutter_riverpod: ^2.6.1
-  riverpod_annotation: ^2.6.1
-
-  # WiFi info (SSID, BSSID, IP)
-  network_info_plus: ^6.1.1
 
   # Ping / latency
   dart_ping: ^9.0.1
@@ -23,12 +19,6 @@ dependencies:
   # Utilities
   freezed_annotation: ^2.4.4
   json_annotation: ^4.9.0
-
-  # UI
-  fl_chart: ^0.70.2
-
-  # Icons
-  cupertino_icons: ^1.0.8
 
   # Permissions
   permission_handler: ^11.3.1
@@ -56,12 +46,11 @@ dev_dependencies:
 
   # Code generation
   build_runner: ^2.4.14
-  riverpod_generator: ^2.6.3
   freezed: ^2.5.7
   json_serializable: ^6.9.4
 
-  # Testing
-  mocktail: ^1.0.4
+  # Testing (runs the survey database on a computer)
+  sqflite_common_ffi: ^2.3.6
 
   # Icon generation
   image: ^4.5.3
