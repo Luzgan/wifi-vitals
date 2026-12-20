@@ -11,7 +11,7 @@ Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. P
 
 ## Tech Stack
 
-- **Flutter 3.41+** / Dart 3.11+ — Android + iOS
+- **Flutter 3.50** / Dart 3.11+ — Android + iOS
 - **Riverpod 2** — State management (flutter_riverpod, no code generation)
 - **Freezed** — Immutable data models with code generation
 - **sqflite** — Local SQLite database for heatmap sessions/points/walls/labels

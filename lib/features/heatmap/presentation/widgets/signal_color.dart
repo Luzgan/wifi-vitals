@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../data/models/heatmap_point.dart';
 
 /// Colors of the survey map: red at -90 dBm, orange at -60, green at -30.

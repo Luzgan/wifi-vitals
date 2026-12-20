@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Also for text that is drawn on a canvas, where the theme does not apply.
 const appFontFamily = 'Inter';

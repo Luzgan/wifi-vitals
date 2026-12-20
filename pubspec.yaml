@@ -10,6 +10,9 @@ dependencies:
   flutter:
     sdk: flutter
 
+  # Widgets, since Flutter 3.47 a package of their own
+  material_ui: ^1.14.0
+
   # State management
   flutter_riverpod: ^2.6.1
 

@@ -13,7 +13,7 @@ on:
 # The Flutter version is fixed on purpose. A newer Flutter can refuse the
 # project's Gradle, Android plugin and Kotlin versions, so raise them together.
 env:
-  FLUTTER_VERSION: '3.41.9'
+  FLUTTER_VERSION: '3.50.3'
 
 jobs:
   # ---------------------------------------------------------------------------
