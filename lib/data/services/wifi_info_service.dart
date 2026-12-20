@@ -47,6 +47,7 @@ class WifiInfoService {
       maxRxLinkSpeed: (raw['maxRxLinkSpeed'] as num?)?.toDouble(),
       wifiStandard: raw['wifiStandard'] as String?,
       ipAddress: raw['ipAddress'] as String?,
+      hasInternet: raw['hasInternet'] as bool? ?? true,
     );
   }
 

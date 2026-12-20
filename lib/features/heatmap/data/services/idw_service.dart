@@ -3,29 +3,36 @@ import 'dart:typed_data';
 
 import '../models/heatmap_point.dart';
 
-/// Inverse Distance Weighting (IDW) interpolation for heatmap generation.
+/// Fills the space between readings with estimated signal values.
 ///
-/// Produces a low-resolution grid of interpolated RSSI values from sparse
-/// measurement points. Each grid cell is the weighted average of nearby
-/// measurements, where weight = 1 / distance^[power].
+/// The area is split into squares of [cellSize] meters. Each square gets the
+/// weighted average of the readings within [radius] meters of it. A close
+/// reading counts much more than a far one, and the weight fades to zero at
+/// [radius]:
+///
+///   weight = (1 / distance - 1 / radius) ^ 2
+///
+/// A square with no reading within [radius] stays empty. This is an average
+/// of nearby readings, not a model of radio waves: it knows nothing about
+/// walls.
 class IdwService {
-  /// IDW power parameter. Higher = sharper falloff, more local influence.
-  final double power;
-
-  /// Grid resolution: meters per grid cell.
-  /// Lower = more detail but slower. 0.5 m is a good balance for indoor.
+  /// Side of one square in meters.
   final double cellSize;
 
-  const IdwService({this.power = 2.0, this.cellSize = 0.5});
+  /// A reading says nothing about places further away than this, in meters.
+  final double radius;
 
-  /// Compute an interpolated RSSI grid from measurement [points].
-  ///
-  /// Returns an [IdwGrid] containing the 2D Float64 matrix, dimensions,
-  /// and the world-space bounds used for mapping grid↔canvas.
+  /// Readings closer than this all count the same, in meters.
+  static const _minDistance = 0.1;
+
+  /// Larger areas get larger squares instead of more of them.
+  static const _maxSquaresPerSide = 400;
+
+  const IdwService({this.cellSize = 0.5, this.radius = 3.0});
+
   IdwGrid compute(List<HeatmapPoint> points) {
     if (points.isEmpty) return IdwGrid.empty();
 
-    // Determine world-space bounds with padding
     var minX = points.first.x, maxX = points.first.x;
     var minY = points.first.y, maxY = points.first.y;
     for (final p in points) {
@@ -34,97 +41,66 @@ class IdwService {
       minY = math.min(minY, p.y);
       maxY = math.max(maxY, p.y);
     }
+    minX -= radius;
+    maxX += radius;
+    minY -= radius;
+    maxY += radius;
 
-    // Extend bounds by 1 meter so the heatmap bleeds past the outermost points
-    const extend = 1.0;
-    minX -= extend;
-    maxX += extend;
-    minY -= extend;
-    maxY += extend;
+    final cols = _squares(maxX - minX);
+    final rows = _squares(maxY - minY);
+    final cellW = (maxX - minX) / cols;
+    final cellH = (maxY - minY) / rows;
 
-    final rangeX = maxX - minX;
-    final rangeY = maxY - minY;
-
-    // Grid dimensions
-    final cols = math.max(1, (rangeX / cellSize).ceil());
-    final rows = math.max(1, (rangeY / cellSize).ceil());
-
-    // Cap grid size to avoid extreme memory usage (e.g. 400×400 max)
-    final maxDim = 400;
-    final actualCols = math.min(cols, maxDim);
-    final actualRows = math.min(rows, maxDim);
-    final actualCellW = rangeX / actualCols;
-    final actualCellH = rangeY / actualRows;
-
-    final grid = Float64List(actualRows * actualCols);
-
-    // Pre-extract coordinates for tight loop
-    final n = points.length;
-    final px = Float64List(n);
-    final py = Float64List(n);
-    final pr = Float64List(n);
-    for (var i = 0; i < n; i++) {
-      px[i] = points[i].x;
-      py[i] = points[i].y;
-      pr[i] = points[i].rssi.toDouble();
-    }
-
-    // IDW interpolation
-    for (var row = 0; row < actualRows; row++) {
-      final worldY = minY + (row + 0.5) * actualCellH;
-      for (var col = 0; col < actualCols; col++) {
-        final worldX = minX + (col + 0.5) * actualCellW;
-
-        double weightSum = 0;
-        double valueSum = 0;
-        bool exact = false;
-
-        for (var i = 0; i < n; i++) {
-          final dx = worldX - px[i];
-          final dy = worldY - py[i];
-          final distSq = dx * dx + dy * dy;
-
-          if (distSq < 1e-10) {
-            // Exactly on a measurement point
-            grid[row * actualCols + col] = pr[i];
-            exact = true;
-            break;
-          }
-
-          // weight = 1 / dist^power. For power=2: 1/distSq.
-          // For other powers: 1 / dist^power = 1 / (distSq^(power/2))
-          final weight = 1.0 / math.pow(distSq, power / 2);
-          weightSum += weight;
-          valueSum += weight * pr[i];
-        }
-
-        if (!exact) {
-          grid[row * actualCols + col] =
-              weightSum > 0 ? valueSum / weightSum : -90;
-        }
+    final data = Float64List(rows * cols);
+    for (var row = 0; row < rows; row++) {
+      final y = minY + (row + 0.5) * cellH;
+      for (var col = 0; col < cols; col++) {
+        final x = minX + (col + 0.5) * cellW;
+        data[row * cols + col] = _valueAt(x, y, points);
       }
     }
 
     return IdwGrid(
-      data: grid,
-      rows: actualRows,
-      cols: actualCols,
+      data: data,
+      rows: rows,
+      cols: cols,
       minX: minX,
       maxX: maxX,
       minY: minY,
       maxY: maxY,
     );
   }
+
+  int _squares(double meters) =>
+      (meters / cellSize).ceil().clamp(1, _maxSquaresPerSide);
+
+  double _valueAt(double x, double y, List<HeatmapPoint> points) {
+    final radiusSq = radius * radius;
+    var weights = 0.0;
+    var values = 0.0;
+    for (final p in points) {
+      final dx = x - p.x;
+      final dy = y - p.y;
+      final distanceSq = dx * dx + dy * dy;
+      if (distanceSq >= radiusSq) continue;
+      final distance = math.max(math.sqrt(distanceSq), _minDistance);
+      final closeness = 1 / distance - 1 / radius;
+      final weight = closeness * closeness;
+      weights += weight;
+      values += weight * p.rssi;
+    }
+    return weights > 0 ? values / weights : double.nan;
+  }
 }
 
-/// Result of IDW interpolation — a 2D grid of RSSI values.
+/// The estimated signal for every square, row by row from the south.
 class IdwGrid {
-  /// Row-major RSSI values. Index = row * cols + col.
+  /// Signal in dBm, or NaN for a square with no reading nearby.
   final Float64List data;
   final int rows;
   final int cols;
 
-  /// World-space bounds (meters) that the grid covers.
+  /// Area covered by the squares, in meters from the start.
   final double minX, maxX, minY, maxY;
 
   const IdwGrid({
@@ -149,6 +125,8 @@ class IdwGrid {
 
   bool get isEmpty => data.isEmpty;
 
-  /// Get interpolated RSSI at grid position.
   double valueAt(int row, int col) => data[row * cols + col];
+
+  /// Whether there was a reading close enough to this square.
+  bool hasValueAt(int row, int col) => !valueAt(row, col).isNaN;
 }

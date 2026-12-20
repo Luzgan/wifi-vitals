@@ -1,398 +1,199 @@
-# Position Tracking System
+# How the heatmap survey works
 
-The heatmap feature uses **pedestrian dead reckoning (PDR)** to track the user's indoor position without GPS. The system fuses data from three phone sensors (accelerometer, gyroscope, compass) through multiple filtering stages to produce a position estimate.
+A survey answers one question: how strong is the WiFi in each part of the home?
 
-## Architecture Overview
+The app has no floor plan, and GPS does not work indoors. So it does two things at once. It counts steps to estimate where the phone is, and once per second it stores the signal together with that position. At the end it colors the area around the stored readings.
 
-```
-Accelerometer ──► Low-Pass Filter ──► Peak Detection ──► Step Validator ──┐
-                                           ▲                              │
-Gyroscope ──────► ┌─────────────────────┐  │ angular velocity             ├──► Position Update ──► Drift Estimator ──► (x, y)
-                  │ Complementary Filter │──┤                              │
-Compass ────────► └─────────────────────┘  └──► Fused Heading ───────────┘
-                                                                          │
-Barometer ──────► Floor Detection ─────────────────────────────────► floor number
-```
+Nothing moves the position except a step. There is no automatic correction while walking. The only correction runs once, at the end, when the user says they are back on the starting spot.
 
-**Files:**
-- `lib/features/heatmap/data/services/position_tracking_service.dart` — Orchestrator
-- `lib/features/heatmap/data/services/heading_filter.dart` — Complementary filter
-- `lib/features/heatmap/data/services/step_validator.dart` — Speed/distance clamping
-- `lib/features/heatmap/data/services/drift_estimator.dart` — Real-time drift estimation
-- `lib/features/heatmap/data/services/drift_correction_service.dart` — Post-hoc loop closure
-- `lib/features/heatmap/data/services/floor_detection_service.dart` — Barometric floor detection
+This document describes the code as it is. Change both together.
 
----
+| Part | File in `lib/features/heatmap` |
+|---|---|
+| Steps and position | `data/services/position_tracking_service.dart` |
+| Limits for steps | `data/services/step_validator.dart` |
+| Turning speed seen from above | `data/services/yaw_rate.dart` |
+| Direction | `data/services/heading_filter.dart` |
+| Accuracy | `data/services/accuracy_estimator.dart` |
+| Taking readings | `providers/heatmap_providers.dart` |
+| Closing the path | `data/services/drift_correction_service.dart` |
+| Colors | `data/services/idw_service.dart` |
 
-## 1. Step Detection
+## 1. Is this a step?
 
-**Source:** Gravity-compensated accelerometer via `sensors_plus` (`UserAccelerometerEvent`)
+Source: the accelerometer with gravity removed, 50 readings per second.
 
-**Sampling rate:** `SensorInterval.uiInterval` (~60 Hz on most Android devices)
-
-### Low-Pass Filter (State Tracking Only)
-
-Raw accelerometer magnitude is smoothed with a single-pole IIR filter, used **only for rising/falling state detection** (not for threshold comparison):
+Each reading becomes one number, how hard the phone is shaken:
 
 ```
-filtered = alpha × raw + (1 - alpha) × prev_filtered
+shake = sqrt(x² + y² + z²)                       in m/s²
+smooth = 0.3 × shake + 0.7 × previous smooth
 ```
 
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `_lpfAlpha` | 0.3 | At 60 Hz, gives ~3.4 Hz cutoff frequency. Walking produces 1-2 Hz acceleration peaks, while hand jitter is typically 5-20 Hz. The filter smooths jitter-induced state transitions so the rising/falling detector doesn't trigger false peaks. |
+A step shows up as a peak. When `smooth` stops rising and begins to fall, a peak is over. It counts as a step when both are true:
 
-> **Design note:** The LPF is deliberately NOT used for threshold comparison. A typical step produces a sharp ~100ms acceleration spike of 2.0–2.5 m/s². With alpha=0.3, the IIR filter attenuates this peak to ~1.5 m/s² — below the 1.8 threshold. Instead, we track the **raw peak magnitude** during each rising phase and compare that against the threshold.
+- the highest `shake` during the rise was above **1.8 m/s²**
+- the last step was more than **350 ms** ago
 
-### Peak Detection (Dual-Signal Approach)
+The smooth signal decides when a peak is over, the raw signal decides how high it was. Smoothing alone would flatten real steps below the limit.
 
-Steps are identified using two signals in parallel:
+After a peak its height is forgotten, whether it counted or not.
 
-- **Filtered magnitude** → determines rising/falling state (smooth, jitter-resistant)
-- **Raw peak magnitude** → compared against threshold (preserves sharp step spikes)
+**Turning on the spot** shakes the phone too. While the phone turns faster than 0.5 rad/s (29° per second), the limit goes up:
 
 ```
-rawMag = sqrt(x² + y² + z²)          // raw accelerometer magnitude
-filtered = LPF(rawMag)                // smooth for state tracking
-rawPeak = max(rawPeak, rawMag)        // track peak during rising phase
+limit = 1.8 + 1.5 × (turning speed − 0.5)        at most 4.8 m/s²
 ```
 
-A step is registered when:
-1. Filtered magnitude was **rising** (increasing frame-to-frame)
-2. Filtered magnitude is now **falling** (decreasing) — marks the peak
-3. The **raw peak** during this rising phase exceeded `_stepThreshold`
-4. At least `_stepCooldownMs` have elapsed since the last step
-5. After detection, `rawPeak` resets to 0 for the next cycle
+The turning speed is smoothed (15% of each new reading), so the higher limit lasts for a fraction of a second after the turn.
 
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `_stepThreshold` | 1.8 m/s² | Minimum **raw** peak acceleration to count as a step. Empirically tuned — below this, stationary jitter triggers false positives; above it, slow careful steps get missed. |
-| `_stepCooldownMs` | 350 ms | Minimum time between steps. Prevents double-counting from multi-peak step waveforms. Max cadence: ~2.9 steps/sec (fast walking). |
+**Limits for steps.** `StepValidator` has three more rules. With the rules above, only the last one can ever act:
 
-### Rotation Gating (Angular Velocity-Based Threshold Boost)
+- a step is never longer than 1 m (the calibration does not allow more anyway)
+- two steps are at least 250 ms apart (the 350 ms above are stricter)
+- the average speed over the last 5 steps stays at or below 2 m/s. This can only reject steps of people taller than about 1.69 m who walk faster than 2 m/s
 
-When the user turns in place, body sway and centripetal acceleration create accelerometer spikes that look like small steps. Because the heading changes continuously during rotation, each false step fires in a different direction, producing a characteristic **forward zigzag** pattern on the map.
+## 2. How long is a step?
 
-The fix: dynamically increase the step threshold based on the gyroscope's angular velocity. Higher rotation speed → higher threshold required to register a step.
-
-**Formula:**
+Every step has the same length, set before the first survey:
 
 ```
-rotationExcess = clamp(smoothedAngVel - rotationThreshold, 0, ∞)
-effectiveThreshold = stepThreshold + clamp(rotationExcess × rotationGain, 0, maxRotationBoost)
+step length = 0.415 × body height                1.80 m gives 0.75 m
 ```
 
-The angular velocity is smoothed with an EMA (alpha=0.15 at ~60 Hz, ~110ms time constant) to avoid brief spikes from triggering or releasing the boost.
+Or measured: walk 10 steps, enter the distance, the app divides by 10.
 
-| Scenario | Angular velocity | Effective threshold |
+The factor is an average over many people. Single people differ by several percent, and steps get shorter when walking slowly. Measuring 10 steps at survey pace is better than the height.
+
+A step length that is 10% too long makes the whole map 10% too big. The shape stays right.
+
+## 3. Which way does the step go?
+
+The direction is where the top of the phone points. The app cannot see the body. A phone held sideways records steps sideways.
+
+Two sensors are combined.
+
+**The gyroscope** measures how fast the phone turns, 50 times per second:
+
+```
+direction += turning speed × time since the last reading
+```
+
+It measures around the phone's own axes. A phone raised by 45° would show only 70% of a turn, so a 90° corner would become 64°. The app uses the gravity direction to work out the turn as seen from above, whatever the angle of the phone.
+
+The gyroscope is quick and steady, but small errors add up over minutes, and it does not know where north is.
+
+**The compass** knows north, but steel, wiring and appliances bend it. Every compass reading pulls the direction a little:
+
+```
+direction += 0.03 × (compass − direction)
+```
+
+The compass plugin sends at most 31 readings per second. At that rate the direction closes 63% of a gap in about 1 second and 95% in about 3. So the gyroscope evens out short jumps of the compass, but a compass that stays wrong for a few seconds, for example next to a fridge, does bend the path.
+
+**Missing sensors**
+
+- Without a compass the direction at the start counts as "up" on the map, and only the gyroscope follows the turns.
+- Without a gyroscope the compass works alone. Turns arrive with a delay of 1 to 3 seconds.
+- Without both the app cannot know the direction. The sensor chips say so.
+
+On an Android phone without a magnetometer the compass plugin reports north all the time instead of an error. So the app checks the magnetometer itself and ignores the compass plugin when there is none.
+
+If the first compass reading comes after the first step, it must not turn the map against the part already drawn. The difference at that moment is then kept for the whole survey.
+
+## 4. Where is the phone now?
+
+The survey starts at (0, 0). Every step adds:
+
+```
+x += step length × sin(direction)                to the east
+y += step length × cos(direction)                to the north
+```
+
+This is called dead reckoning. Every error stays in the sum, so the position gets less certain with distance. A wrong length or direction does more harm on a straight line than on a walk that comes back, because it cancels out on the way back.
+
+## 5. Taking a reading
+
+Once per second:
+
+1. ask Android for the WiFi connection
+2. take the position at that moment
+3. store both
+
+Without a WiFi connection the place is stored as a dead zone, with -100 dBm and its own mark. A WiFi without internet still counts as connected.
+
+No pings are sent during a survey.
+
+**Android refreshes the signal value only about every 3 seconds** while the screen is on (`config_wifiPollRssiIntervalMilliseconds` is 3000 in Android's source, phone makers can change it). The app reads every second, so several readings in a row can carry the same value, and a value can be up to 3 seconds old. At 1.2 m/s that is 3.6 m. Walking slowly, or stopping for 3 seconds at places that matter, is the only remedy.
+
+**Pause** stops counting steps and taking readings, but keeps following turns. **Resume** goes on from the same position, so the walk has to go on from the same spot. A hidden app gets no sensor readings, so the survey pauses by itself when the app leaves the screen.
+
+## 6. How far off can it be?
+
+The circle around the position and the ± number:
+
+```
+accuracy = 0.5 m + 15% of the distance from the start + 2% of the distance walked
+```
+
+It is an estimate and does not change any position. The first percentage stands for errors that grow with the distance from the start and cancel out on the way back (step length, direction). The second stands for errors that pile up (missed steps, magnetic spots).
+
+The percentages come from a simulation, not from phones. Assumed errors: step length 8%, direction 5° all the time, magnetic spots 10°, 2% of steps missed, each as one standard deviation. The real error stayed within the circle in 74 to 93% of all moments, depending on the walk. With errors twice as large for magnetic spots and half as large again for the rest it was 39 to 68%.
+
+## 7. Closing the path
+
+When the survey is stopped close to its start (within 2.5 m, or 5% of the distance walked if that is more), the app asks whether the user stands on the starting spot.
+
+If yes, the end of the path should be at (0, 0). The gap is spread over the path by distance walked:
+
+```
+new position = old position − gap × (distance walked up to here / total distance)
+```
+
+The start stays, a point halfway moves by half the gap, the end moves by all of it. The stored positions are replaced.
+
+This is right when the error grew evenly. If it came from one spot, the path is still better at the end, but a part in the middle can get worse. If the user is not on the starting spot, the correction bends a correct path, so the app asks and never decides by itself.
+
+## 8. Coloring the map
+
+The area is split into squares of 0.5 m. Each square gets the weighted average of the readings within 3 m:
+
+```
+weight = (1 / distance − 1 / 3 m)²
+value  = sum(weight × signal) / sum(weight)
+```
+
+A reading 0.5 m away weighs 100 times as much as one 2 m away. At 3 m the weight is zero. Readings closer than 0.1 m count as 0.1 m, so several readings on one spot are averaged. A square with no reading within 3 m stays empty.
+
+This is an average, not a model of radio waves. It does not know walls, not even the ones drawn on the map. Two readings on either side of a wall are blended across it.
+
+Colors go from red (-90 dBm) over orange (-60) to green (-30). Places below -80 dBm or without a connection are marked as dead zones.
+
+## 9. What the map cannot tell
+
+- **Which access point.** The value belongs to the access point the phone is connected to. With several, phones often stay with a far one although a closer one exists.
+- **Other phones.** Antennas differ, so another phone can read several dBm more or less on the same spot.
+- **The body.** It shields the signal, so facing away from the router reads weaker.
+- **Speed.** A strong signal does not promise a fast connection.
+
+Compare places within one survey. Do not compare surveys from different phones.
+
+## 10. Where the numbers come from
+
+| Number | Value | Origin |
 |---|---|---|
-| Walking straight | 0–0.3 rad/s | 1.8 (unchanged) |
-| Walking + gentle turn | 0.3–0.5 rad/s | 1.8 (unchanged) |
-| Standing turn, moderate (~57°/s) | 1.0 rad/s | 2.55 |
-| Standing turn, fast (~115°/s) | 2.0 rad/s | 4.05 |
-| Standing turn, very fast | 2.5+ rad/s | 4.80 (capped) |
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `_rotationThresholdRadPerSec` | 0.5 rad/s | Below this angular velocity, no boost is applied. Walking turns are typically below 0.5 rad/s (~28°/s). |
-| `_rotationGain` | 1.5 | Threshold boost per rad/s of angular velocity above the minimum. Tuned so moderate standing turns (1.0 rad/s) raise threshold to ~2.55, rejecting most sway artifacts. |
-| `_maxRotationBoost` | 3.0 m/s² | Cap on the boost. Effective threshold maxes at 4.8 m/s². Prevents impossibly high thresholds during extreme rotation. |
-| `_angVelEmaAlpha` | 0.15 | EMA smoothing factor. At ~60 Hz gyro sampling, gives ~110ms time constant. Responsive enough to detect the start of a turn within ~200ms, decays back to 0 within ~300ms after rotation stops. |
-
-> **Graceful degradation:** On phones without a gyroscope, the smoothed angular velocity stays at 0 (its default), so the effective threshold remains at the base 1.8 m/s². These phones don't get the rotation gating benefit but are otherwise unaffected.
-
----
-
-## 2. Step Validation (`StepValidator`)
-
-After peak detection, each candidate step passes through a three-stage validator that rejects physically impossible movements.
-
-### Stage 1: Absolute Step Length Clamp
-
-Any step longer than `maxStepLength` is clamped down. This prevents the calibrated step length from being unreasonably large.
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `maxStepLength` | 1.0 m | A very tall person (2m height × 0.415 factor = 0.83m step) rarely exceeds 1.0m per step even while jogging. |
-
-### Stage 2: Minimum Interval Check
-
-Steps arriving faster than `minStepIntervalMs` after the previous step are rejected entirely.
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `minStepIntervalMs` | 250 ms | Allows up to 4 steps/sec (brisk running). This is more permissive than the peak detector's 350ms cooldown, so in practice the peak detector catches most timing violations. The validator catches edge cases. |
-
-### Stage 3: Rolling Speed Check
-
-Maintains a sliding window of the last N step timestamps. If the average speed over this window exceeds `maxSpeed`, the step is rejected.
-
-```
-speed = (stepsInWindow × stepLength) / windowDuration
-```
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `maxSpeed` | 2.0 m/s | Normal walking: 1.2-1.5 m/s. 2.0 m/s accommodates brisk walking while rejecting noise bursts that would imply sprinting. |
-| `speedWindowSize` | 5 steps | Balances responsiveness with noise tolerance. A 5-step window covers ~2-3 seconds of walking. |
-
-### Return Value
-
-- Returns the validated (possibly clamped) step length if accepted
-- Returns `null` if the step should be rejected entirely (position not updated)
-
----
-
-## 3. Heading Estimation (`HeadingFilter`)
-
-The heading (direction the user is facing) is the most critical input for dead reckoning accuracy. A 5° heading error after 20 steps of 0.7m produces a 1.2m lateral displacement.
-
-### Complementary Filter
-
-Fuses two complementary sensor signals:
-
-- **Gyroscope** — Accurate for short-term angular changes (turns), but drifts over time due to integration of small biases
-- **Compass (magnetometer)** — Provides absolute heading reference, but noisy in the short term (5-10° jitter from electromagnetic interference)
-
-The filter applies gyro integration for rapid updates while slowly correcting toward compass truth:
-
-```
-On gyroscope event:
-  heading += yaw_rate × dt          // integrate angular velocity
-
-On compass event:
-  diff = circularDiff(compass, heading)
-  heading += (1 - alpha) × diff     // small correction toward compass
-```
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `alpha` | 0.97 | Trusts gyro 97%, compass 3% per update. At 60 Hz, compass corrections accumulate a time constant of ~0.55 seconds — enough to prevent gyro drift while avoiding compass-induced zigzag. |
-| Max gap | 500 ms | Gyro updates with dt > 500ms are skipped (e.g., after pause/resume) to prevent large integration jumps from stale timestamps. |
-
-### Circular Arithmetic
-
-Heading wraps around at 0°/360°. The filter uses `circularDiff(a, b)` which returns the shortest-arc signed difference in (-π, π], preventing issues like averaging 359° and 1° to get 180° instead of 0°.
-
-### Coordinate System
-
-- 0° = North (+Y direction)
-- 90° = East (+X direction)
-- Heading stored internally in radians [0, 2π)
-
----
-
-## 4. Position Update (Dead Reckoning)
-
-When a step passes validation, position is updated:
-
-```
-x += stepLength × sin(heading)    // east component
-y += stepLength × cos(heading)    // north component
-```
-
-Starting position is always (0, 0). All coordinates are in meters relative to the starting point.
-
-### Step Length Calibration
-
-Step length is user-calibrated before the first recording via a height-based formula:
-
-```
-stepLength = heightCm × 0.415 / 100
-```
-
-| Height | Step Length |
-|--------|------------|
-| 160 cm | 0.66 m |
-| 170 cm | 0.71 m |
-| 180 cm | 0.75 m |
-| 190 cm | 0.79 m |
-
-The 0.415 factor comes from standard pedometer research (step length ≈ 41.5% of body height).
-
-An "Advanced" mode also allows manual calibration by walking 10 steps over a measured distance.
-
-**File:** `lib/features/heatmap/presentation/step_calibration_sheet.dart`
-
----
-
-## 5. Drift Estimation (`DriftEstimator`)
-
-Dead reckoning error accumulates with distance. The drift estimator provides two functions:
-
-### Confidence Radius
-
-A growing circle indicating how far the true position might be from the estimated position:
-
-```
-confidenceRadius = baseError + errorPerMeter × totalDistanceWalked
-```
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `_baseError` | 0.5 m | Initial uncertainty from first few steps, sensor initialization, and step length calibration error. |
-| `_errorPerMeter` | 0.02 | 2% of distance walked. Conservative estimate for filtered PDR. Typical unfiltered PDR error is 5-10%; with our sensor fusion and validation, 2% is realistic. |
-
-**Example:** After walking 50 meters, confidence radius = 0.5 + 0.02 × 50 = **1.5 m**.
-
-### Revisit Detection & Correction
-
-When the user walks near a previously visited location, the discrepancy between current and historical positions reveals accumulated drift. The estimator applies a partial correction:
-
-1. Positions are sampled every 5 steps (memory-efficient for long surveys)
-2. On each step, current position is compared against all visited positions that are at least `minStepGap` steps old
-3. If the distance to a visited point is less than `revisitThresholdMeters`, a correction is applied
-
-```
-correction = -(currentPos - visitedPos) × correctionFraction
-```
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `revisitThresholdMeters` | 2.0 m | Maximum distance to consider a revisit. Must be large enough to catch drift but small enough to avoid false matches in adjacent corridors. |
-| `correctionFraction` | 0.5 | Apply 50% of detected error. Less than 100% avoids over-correction from noise or misidentified revisits. |
-| `minStepGap` | 20 steps | Minimum steps between current and visited position. Prevents adjacent points on the same path segment from triggering false revisits. |
-
-After a revisit correction, `totalDistance` is halved — shrinking the confidence radius since we've just reduced known drift.
-
-### UI Visualization
-
-- **Path canvas:** Translucent blue circle drawn around current position, sized to confidence radius
-- **Text indicator:** "±X.Xm" displayed below the map, color-coded:
-  - Green: < 2m (good accuracy)
-  - Orange: 2-5m (moderate)
-  - Red: > 5m (significant drift)
-
----
-
-## 6. Post-Recording Loop Closure (`DriftCorrectionService`)
-
-After stopping a recording, if the user ends within 2.5m of their starting point, a loop closure correction is offered. This assumes the path forms a closed loop (start = end).
-
-### Algorithm
-
-Linear interpolation of positional error across all points:
-
-```
-error = finalPosition        // should be (0,0) for perfect loop
-corrected[i] = original[i] - error × (i / (N-1))
-```
-
-- Point 0 (start): 0% correction
-- Point N/2 (middle): 50% correction
-- Point N-1 (end): 100% correction — placed exactly at origin
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `loopClosureThreshold` | 2.5 m | Maximum distance from origin to offer loop closure. Must be close enough that the user actually returned near the start. |
-
-### Limitation
-
-Linear correction assumes error accumulates uniformly. Real dead reckoning error is nonlinear (heading errors compound exponentially). However, with the complementary filter reducing heading noise, the linear model is a reasonable approximation for typical survey durations (5-15 minutes).
-
----
-
-## 7. Floor Detection (`FloorDetectionService`)
-
-Detects floor changes via barometric pressure sensor.
-
-**Physical basis:** Atmospheric pressure decreases ~0.36 hPa per floor (~3 meters altitude).
-
-### Pressure EMA Smoothing
-
-Raw barometric readings are smoothed with an Exponential Moving Average (EMA) before floor estimation. This prevents noise-induced oscillation from resetting the debounce timer during stair transitions.
-
-```
-smoothed = alpha × raw + (1 - alpha) × prev_smoothed
-```
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `_pressureEmaAlpha` | 0.3 | At 2 Hz sampling, gives a time constant of ~1.2 seconds. Fast enough to respond to real floor changes (which take 3-5 seconds on stairs) while filtering ±0.05–0.1 hPa barometric noise that would otherwise cause the estimated floor to oscillate between values. |
-
-> **Why EMA is needed:** Without smoothing, walking down stairs produces gradually changing raw pressure readings that oscillate around the floor threshold boundary. Each oscillation resets the 2-second debounce timer, preventing the floor change from ever being confirmed. The EMA produces a clean, monotonic transition that lets the debounce complete reliably.
-
-The baseline pressure is also captured from the smoothed value (not the first raw reading), improving baseline accuracy.
-
-### Floor Estimation Algorithm
-
-1. Smooth each pressure reading with EMA
-2. Record baseline from first smoothed pressure
-3. On each reading, compute delta from baseline
-4. Estimate floor: `round(delta / threshold)`
-5. If estimated floor differs from pending, start a new timer
-6. If new floor is sustained for `_sustainedMs`, confirm floor change
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `_floorThresholdHpa` | 0.3 hPa | Pressure change per floor. Slightly below actual (~0.36 hPa) to detect partial floor changes reliably. |
-| `_sustainedMs` | 2000 ms | Debounce: floor must be sustained for 2 seconds. Prevents false changes from door openings, HVAC pressure changes, or residual sensor noise after EMA. |
-| Sampling period | 500 ms | Barometer polling rate. Floor changes are slow events; 2 Hz sampling is more than sufficient. |
-
----
-
-## 8. Data Collection Pipeline
-
-The position tracking system feeds into a 1-second tick loop that collects WiFi measurements:
-
-```
-Every 1 second:
-  1. Read current position (x, y) from PositionTrackingService
-  2. Read current floor from FloorDetectionService
-  3. Collect WiFi info (RSSI, SSID, BSSID, frequency) via platform channel
-  4. Run 2-packet ICMP ping (latency, jitter, packet loss)
-  5. Create HeatmapPoint with all data
-  6. Save to SQLite database
-```
-
-**File:** `lib/features/heatmap/providers/heatmap_providers.dart`
-
-Position updates are event-driven (emitted on each step), while measurements are time-driven (every 1 second). This means multiple steps may occur between measurement ticks, or zero steps if the user is stationary.
-
-### Recording Map Viewport
-
-During recording, the map is always centered on the user's current position. Zoom level adapts automatically to keep all recorded points visible:
-
-```
-maxDist = max(2.0, max distance from current position to any point)
-margin = max(2.0, maxDist × 0.15)    // proportional margins
-visibleRange = maxDist + margin
-scale = min(canvasWidth, canvasHeight) / 2 / visibleRange
-```
-
-The 15% proportional margin ensures distant points don't sit at the very edge of the canvas. The 2m minimum range prevents over-zooming when stationary or with few nearby points.
-
-**File:** `lib/features/heatmap/presentation/widgets/path_painter.dart`
-
----
-
-## 9. All Parameters Reference
-
-| Component | Parameter | Value | Unit |
-|-----------|-----------|-------|------|
-| **Accelerometer LPF** | `_lpfAlpha` | 0.3 | — |
-| **Peak Detection** | `_stepThreshold` | 1.8 | m/s² |
-| **Peak Detection** | `_stepCooldownMs` | 350 | ms |
-| **Rotation Gating** | `_rotationThresholdRadPerSec` | 0.5 | rad/s |
-| **Rotation Gating** | `_rotationGain` | 1.5 | m/s² per rad/s |
-| **Rotation Gating** | `_maxRotationBoost` | 3.0 | m/s² |
-| **Rotation Gating** | `_angVelEmaAlpha` | 0.15 | — |
-| **Step Validator** | `maxStepLength` | 1.0 | m |
-| **Step Validator** | `minStepIntervalMs` | 250 | ms |
-| **Step Validator** | `maxSpeed` | 2.0 | m/s |
-| **Step Validator** | `speedWindowSize` | 5 | steps |
-| **Heading Filter** | `alpha` | 0.97 | — |
-| **Heading Filter** | max gap | 500 | ms |
-| **Step Calibration** | height factor | 0.415 | — |
-| **Drift Estimator** | `_baseError` | 0.5 | m |
-| **Drift Estimator** | `_errorPerMeter` | 0.02 | m/m |
-| **Drift Estimator** | `revisitThresholdMeters` | 2.0 | m |
-| **Drift Estimator** | `correctionFraction` | 0.5 | — |
-| **Drift Estimator** | `minStepGap` | 20 | steps |
-| **Drift Estimator** | sample interval | 5 | steps |
-| **Loop Closure** | `loopClosureThreshold` | 2.5 | m |
-| **Floor Detection** | `_floorThresholdHpa` | 0.3 | hPa |
-| **Floor Detection** | `_pressureEmaAlpha` | 0.3 | — |
-| **Floor Detection** | `_sustainedMs` | 2000 | ms |
-| **Floor Detection** | sampling period | 500 | ms |
-| **Tick Loop** | interval | 1 | s |
+| Limit for a step | 1.8 m/s² | set by trying, on one phone |
+| Shortest time between steps | 350 ms | fast walking has about 400 ms |
+| Smoothing of the shake signal | 0.3 | chosen, checked in simulation at 15 to 100 readings per second |
+| Higher limit while turning | 0.5, 1.5, 3.0 | set by trying |
+| Step length factor | 0.415 | common pedometer rule |
+| Pull of the compass | 0.03 | chosen, never measured |
+| Accuracy | 0.5 m, 15%, 2% | simulation |
+| Question about the start | 2.5 m, 5% | chosen, 5% from simulation |
+| Reach of a reading | 3 m | chosen, about half a large room |
+| Size of a square | 0.5 m | chosen |
+| Red and green | -90, -30 dBm | usual range of WiFi signals |
+
+## 11. Tests
+
+`test/heatmap/walk_test.dart` walks a fake phone through the real sensor plugins: rows, squares, pauses, missing sensors, a raised phone. `recording_test.dart` records into a real database. They prove that the calculation does what is written here. They do not prove that it fits real phones and real homes. For that, walk a measured square of 10 m and compare.

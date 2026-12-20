@@ -4,354 +4,297 @@ import 'dart:ui' show Offset;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:sensors_plus/sensors_plus.dart';
-import 'drift_estimator.dart';
+import 'accuracy_estimator.dart';
 import 'heading_filter.dart';
 import 'step_validator.dart';
+import 'yaw_rate.dart';
 
-/// Tracks user position via dead reckoning: step detection + compass heading.
+/// Tracks where the user walks, counted in steps from the starting point.
 ///
-/// Each detected step moves the position by [stepLength] meters in the
-/// current compass heading direction.
+/// Every detected step moves the position by [stepLength] meters in the
+/// direction the top of the phone points in:
 ///
-/// Applies several filters for accuracy:
-/// - Low-pass filter on accelerometer magnitude (reduces false step detections)
-/// - Complementary filter fusing gyroscope + compass for heading (reduces zigzag)
-/// - Step validation via [StepValidator] (rejects physically impossible steps)
-/// - Real-time drift estimation via [DriftEstimator] (revisit correction)
+///   x += step length * sin(heading)     (east)
+///   y += step length * cos(heading)     (north)
+///
+/// Nothing else ever changes the position. Errors are not corrected while
+/// walking, they are only estimated (see [AccuracyEstimator]).
 class PositionTrackingService {
-  double _x = 0;
-  double _y = 0;
-  double _headingRad = 0; // radians, 0 = north, clockwise
-  int _stepCount = 0;
-  double stepLength;
-
-  StreamSubscription<CompassEvent>? _compassSub;
-  StreamSubscription<UserAccelerometerEvent>? _accelSub;
-  StreamSubscription<GyroscopeEvent>? _gyroSub;
-
-  final _positionController = StreamController<Offset>.broadcast();
-  final _stepController = StreamController<int>.broadcast();
-
-  /// Current position stream (x, y) in meters from start.
-  Stream<Offset> get positionStream => _positionController.stream;
-
-  /// Step count stream.
-  Stream<int> get stepStream => _stepController.stream;
-
-  /// Current position.
-  Offset get position => Offset(_x, _y);
-
-  /// Current heading in degrees (0 = north, clockwise).
-  double get headingDeg => _headingRad * 180 / math.pi;
-
-  /// Total steps detected.
-  int get stepCount => _stepCount;
-
-  /// Estimated confidence radius in meters.
-  /// Position is within this radius of the true location (grows with distance,
-  /// shrinks when a revisit correction is applied).
-  double get confidenceRadius => _driftEstimator.confidenceRadius;
-
-  // ── Sensor availability flags ──
-  bool _hasAccelerometer = true;
-  bool _hasGyroscope = true;
-  bool _hasCompass = true;
-
-  /// Whether the accelerometer is available (step detection).
-  bool get hasAccelerometer => _hasAccelerometer;
-
-  /// Whether the gyroscope is available (smooth heading).
-  bool get hasGyroscope => _hasGyroscope;
-
-  /// Whether the compass/magnetometer is available (absolute heading).
-  bool get hasCompass => _hasCompass;
-
   PositionTrackingService({this.stepLength = 0.7});
 
-  // ── Step detection state (accelerometer-based) ──
-  // We detect steps by looking for peaks in the accelerometer magnitude.
-  // The filtered signal tracks rising/falling state (rejects jitter transitions),
-  // while the RAW peak magnitude is compared against the threshold (preserves
-  // sharp step peaks that the LPF would attenuate).
-  static const _stepThreshold = 1.8; // m/s² above gravity-compensated baseline
-  static const _stepCooldownMs = 350; // min ms between steps
+  double stepLength;
+
+  double _x = 0;
+  double _y = 0;
+  int _stepCount = 0;
+  double _distanceWalked = 0;
+
+  StreamSubscription<CompassEvent>? _compassSub;
+  StreamSubscription<MagnetometerEvent>? _magnetometerSub;
+  StreamSubscription<GyroscopeEvent>? _gyroSub;
+  StreamSubscription<AccelerometerEvent>? _gravitySub;
+  StreamSubscription<UserAccelerometerEvent>? _accelSub;
+
+  final _positionController = StreamController<Offset>.broadcast();
+
+  /// The new position after every step, in meters from the start.
+  Stream<Offset> get positionStream => _positionController.stream;
+
+  Offset get position => Offset(_x, _y);
+
+  /// Current heading in degrees, clockwise. 0 is north, or the direction at
+  /// the start on a phone without a compass.
+  double get headingDeg => headingFilter.headingDeg;
+
+  int get stepCount => _stepCount;
+
+  /// Meters walked so far.
+  double get distanceWalked => _distanceWalked;
+
+  /// How far the real position may be from [position], in meters.
+  double get accuracyRadius => AccuracyEstimator.radius(
+        walked: _distanceWalked,
+        fromStart: position.distance,
+      );
+
+  // ── Sensors the phone has ──
+  bool _hasAccelerometer = true;
+  bool _hasGyroscope = true;
+  bool _hasMagnetometer = true;
+  bool _compassWorks = true;
+
+  bool get hasAccelerometer => _hasAccelerometer;
+  bool get hasGyroscope => _hasGyroscope;
+  bool get hasCompass => _hasMagnetometer && _compassWorks;
+
+  // ── Step detection ──
+  // A step is a peak in how hard the phone is shaken. The smoothed signal
+  // tells when a peak is over, the raw signal tells how high it was.
+  static const _samplingPeriod = SensorInterval.gameInterval; // 50 per second
+  static const _stepThreshold = 1.8; // m/s², without gravity
+  static const _stepCooldownMs = 350; // shortest time between two steps
+  static const _smoothing = 0.3; // share of each new reading
   int _lastStepMs = 0;
-  double _prevFilteredMag = 0; // previous filtered magnitude for rising/falling
-  double _rawPeakMag = 0; // maximum raw magnitude during current rising phase
+  double _filteredMagnitude = 0;
+  double _prevFilteredMag = 0;
+  double _rawPeakMag = 0; // highest raw value since the signal began to rise
   bool _rising = false;
 
-  // ── Low-pass filter on accelerometer magnitude ──
-  // Single-pole IIR: filtered = alpha * raw + (1-alpha) * prev
-  // At 60 Hz, alpha 0.3 → ~3.4 Hz cutoff. Used for smooth rising/falling
-  // state tracking only — NOT for threshold comparison.
-  static const _lpfAlpha = 0.3;
-  double _filteredMagnitude = 0;
-
-  // ── Complementary filter: gyroscope + compass ──
-  // Gyro provides accurate short-term heading; compass corrects long-term drift.
-  final _headingFilter = HeadingFilter();
-
-  // ── Step validation ──
-  final _validator = StepValidator();
-
-  // ── Drift estimation & revisit correction ──
-  final _driftEstimator = DriftEstimator();
-
-  // ── Angular velocity gating for step threshold ──
-  // When the phone is rotating (turning in place), body sway and centripetal
-  // acceleration create artifacts that exceed the base step threshold. We boost
-  // the threshold proportionally to angular velocity from the gyroscope.
-  static const _rotationThresholdRadPerSec = 0.5; // below this, no boost
-  static const _rotationGain = 1.5; // threshold boost per rad/s above min
-  static const _maxRotationBoost = 3.0; // cap: threshold maxes at 4.8
-  static const _angVelEmaAlpha = 0.15; // EMA smoothing for angular velocity
+  // ── Turning on the spot ──
+  // Turning shakes the phone too. While it turns faster than 0.5 rad/s
+  // (29 degrees per second), a step has to be a stronger peak to count.
+  static const _rotationThresholdRadPerSec = 0.5;
+  static const _rotationGain = 1.5; // m/s² per rad/s above the threshold
+  static const _maxRotationBoost = 3.0; // m/s²
+  static const _rotationSmoothing = 0.15; // share of each new reading
   double _smoothedAngularVelocity = 0;
 
-  /// Set angular velocity for testing rotation gating without a real gyro.
+  final _yawRate = YawRate();
+  final _validator = StepValidator();
+
+  /// Turns sensor readings into a heading. Visible so that tests can walk in
+  /// a chosen direction without sensors.
+  @visibleForTesting
+  final headingFilter = HeadingFilter();
+
+  /// Set the turning speed without a real gyroscope.
   @visibleForTesting
   set smoothedAngularVelocityForTest(double v) => _smoothedAngularVelocity = v;
 
-  // ── Diagnostic logging state ──
-  int _accelSampleCount = 0;
-  int _peakCount = 0;
-  double _maxRawInWindow = 0;
-  double _maxFilteredInWindow = 0;
-  int _lastSummaryMs = 0;
-
+  /// Begin a new walk at (0, 0).
   void start() {
+    stop();
     _x = 0;
     _y = 0;
     _stepCount = 0;
-    _headingRad = 0;
-    _lastStepMs = 0;
-    _prevFilteredMag = 0;
-    _rawPeakMag = 0;
-    _rising = false;
-    _filteredMagnitude = 0;
-    _headingFilter.reset();
-    _validator.reset();
-    _driftEstimator.reset();
-    _accelSampleCount = 0;
-    _peakCount = 0;
-    _maxRawInWindow = 0;
-    _maxFilteredInWindow = 0;
-    _lastSummaryMs = 0;
+    _distanceWalked = 0;
     _hasAccelerometer = true;
     _hasGyroscope = true;
-    _hasCompass = true;
+    _hasMagnetometer = true;
+    _compassWorks = true;
     _smoothedAngularVelocity = 0;
+    _yawRate.reset();
+    headingFilter.reset();
+    _forgetLastSteps();
 
-    // Compass feeds the complementary filter (low-frequency correction)
-    final compassStream = FlutterCompass.events;
-    if (compassStream != null) {
-      _compassSub = compassStream.listen(
-        (event) {
-          if (event.heading != null) {
-            final rawRad = event.heading! * math.pi / 180;
-            _headingFilter.updateCompass(rawRad);
-            _headingRad = _headingFilter.headingRad;
-          }
-        },
-        onError: (error) {
-          _hasCompass = false;
-          debugPrint('[HEATMAP:HEAD] Compass unavailable: $error');
-        },
-      );
-    } else {
-      _hasCompass = false;
-      debugPrint('[HEATMAP:HEAD] Compass unavailable: stream is null');
-    }
-
-    // Gyroscope feeds the complementary filter (high-frequency tracking)
-    _gyroSub = gyroscopeEventStream(
-      samplingPeriod: SensorInterval.uiInterval,
-    ).listen(
-      (event) {
-        // Track smoothed angular velocity for step threshold gating
-        _smoothedAngularVelocity = _angVelEmaAlpha * event.z.abs() +
-            (1 - _angVelEmaAlpha) * _smoothedAngularVelocity;
-
-        // Android gyro z: positive = counterclockwise (right-hand rule).
-        // Our heading: clockwise = positive. Negate to match.
-        _headingFilter.updateGyro(
-          -event.z,
-          DateTime.now().microsecondsSinceEpoch,
-        );
-        _headingRad = _headingFilter.headingRad;
-      },
-      onError: (error) {
-        _hasGyroscope = false;
-        debugPrint('[HEATMAP:HEAD] Gyroscope unavailable: $error');
-      },
-    );
-
-    // Step detection via user accelerometer (gravity removed)
-    _accelSub =
-        userAccelerometerEventStream(samplingPeriod: SensorInterval.uiInterval)
-            .listen(
-      _onAccelEvent,
-      onError: (error) {
-        _hasAccelerometer = false;
-        debugPrint('[HEATMAP:ACCEL] Accelerometer unavailable: $error');
-      },
-    );
-
-    _positionController.add(Offset(_x, _y));
-    _stepController.add(_stepCount);
-
-    debugPrint(
-        '[HEATMAP:ACCEL] Recording started: '
-        'stepLength=${stepLength.toStringAsFixed(2)}m '
-        'threshold=$_stepThreshold cooldown=${_stepCooldownMs}ms '
-        'lpfAlpha=$_lpfAlpha '
-        'rotThresh=$_rotationThresholdRadPerSec rotGain=$_rotationGain');
+    listenToDirection();
+    listenToSteps();
   }
 
-  void _onAccelEvent(UserAccelerometerEvent event) {
-    final rawMag =
-        math.sqrt(event.x * event.x + event.y * event.y + event.z * event.z);
-    processAccelSample(rawMag, DateTime.now().millisecondsSinceEpoch);
-  }
-
-  /// Process a single accelerometer magnitude sample.
-  ///
-  /// Extracted from [_onAccelEvent] for testability. Uses the filtered signal
-  /// for smooth rising/falling state tracking, but compares the raw peak
-  /// against the threshold so sharp step spikes are not attenuated away.
-  @visibleForTesting
-  void processAccelSample(double rawMag, int timestampMs) {
-    // LPF for smooth rising/falling state (rejects jitter state transitions)
-    _filteredMagnitude = _lpfAlpha * rawMag + (1 - _lpfAlpha) * _filteredMagnitude;
-
-    // Dynamic step threshold: boost when phone is rotating to reject
-    // body-sway artifacts that masquerade as steps during turning in place.
-    final rotationExcess =
-        (_smoothedAngularVelocity - _rotationThresholdRadPerSec).clamp(0.0, double.infinity);
-    final rotationBoost = (rotationExcess * _rotationGain).clamp(0.0, _maxRotationBoost);
-    final effectiveThreshold = _stepThreshold + rotationBoost;
-
-    // Diagnostic tracking
-    _accelSampleCount++;
-    if (rawMag > _maxRawInWindow) _maxRawInWindow = rawMag;
-    if (_filteredMagnitude > _maxFilteredInWindow) {
-      _maxFilteredInWindow = _filteredMagnitude;
-    }
-
-    // Detect peak: filtered was rising, now falling → check if raw peak
-    // exceeded threshold during this rise.
-    if (_rising && _filteredMagnitude < _prevFilteredMag && _rawPeakMag > effectiveThreshold) {
-      final elapsed = timestampMs - _lastStepMs;
-      if (elapsed > _stepCooldownMs) {
-        debugPrint(
-            '[HEATMAP:ACCEL] Peak accepted: '
-            'rawPeak=${_rawPeakMag.toStringAsFixed(2)} '
-            'filtered=${_prevFilteredMag.toStringAsFixed(2)} '
-            'threshold=${effectiveThreshold.toStringAsFixed(2)} '
-            'angVel=${_smoothedAngularVelocity.toStringAsFixed(2)} '
-            'elapsed=${elapsed}ms');
-        _peakCount++;
-        _lastStepMs = timestampMs;
-        _rawPeakMag = 0;
-        _onStep(timestampMs);
-      } else {
-        debugPrint(
-            '[HEATMAP:ACCEL] Peak rejected (cooldown): '
-            'rawPeak=${_rawPeakMag.toStringAsFixed(2)} '
-            'elapsed=${elapsed}ms < ${_stepCooldownMs}ms');
-      }
-    }
-
-    // Near-miss: filtered was rising, now falling, raw peak was close but
-    // didn't reach threshold
-    if (_rising && _filteredMagnitude < _prevFilteredMag &&
-        _rawPeakMag > 1.5 && _rawPeakMag <= effectiveThreshold) {
-      debugPrint(
-          '[HEATMAP:ACCEL] Near-miss peak: '
-          'rawPeak=${_rawPeakMag.toStringAsFixed(2)} '
-          'threshold=${effectiveThreshold.toStringAsFixed(2)} '
-          '(missed by ${(effectiveThreshold - _rawPeakMag).toStringAsFixed(2)})');
-    }
-
-    // Track rising/falling on filtered signal
-    _rising = _filteredMagnitude > _prevFilteredMag;
-    _prevFilteredMag = _filteredMagnitude;
-
-    // Track the maximum raw magnitude during the current rising phase
-    if (_rising && rawMag > _rawPeakMag) {
-      _rawPeakMag = rawMag;
-    }
-
-    // 2-second summary
-    if (_lastSummaryMs == 0) _lastSummaryMs = timestampMs;
-    if (timestampMs - _lastSummaryMs >= 2000) {
-      debugPrint(
-          '[HEATMAP:ACCEL] 2s summary: '
-          'samples=$_accelSampleCount peaks=$_peakCount '
-          'maxRaw=${_maxRawInWindow.toStringAsFixed(2)} '
-          'maxFiltered=${_maxFilteredInWindow.toStringAsFixed(2)} '
-          'threshold=${effectiveThreshold.toStringAsFixed(2)} '
-          'angVel=${_smoothedAngularVelocity.toStringAsFixed(2)} '
-          'totalSteps=$_stepCount');
-      _accelSampleCount = 0;
-      _peakCount = 0;
-      _maxRawInWindow = 0;
-      _maxFilteredInWindow = 0;
-      _lastSummaryMs = timestampMs;
-    }
-  }
-
-  void _onStep(int timestampMs) {
-    // Validate step against speed/distance boundaries
-    final validatedLength = _validator.validateStep(stepLength, timestampMs);
-    if (validatedLength == null) {
-      return;
-    }
-
-    _stepCount++;
-
-    // Move position in the compass heading direction.
-    // Heading: 0° = north (+y), 90° = east (+x).
-    // In our coordinate system: x = east, y = north.
-    _x += validatedLength * math.sin(_headingRad);
-    _y += validatedLength * math.cos(_headingRad);
-
-    // Track drift and check for revisit correction
-    _driftEstimator.addStep(validatedLength);
-    _driftEstimator.recordPosition(_stepCount, _x, _y);
-
-    final correction = _driftEstimator.checkRevisit(_stepCount, _x, _y);
-    if (correction != null) {
-      _x += correction.dx;
-      _y += correction.dy;
-      debugPrint(
-          '[HEATMAP:ACCEL] Revisit correction: '
-          '(${correction.dx.toStringAsFixed(2)}, ${correction.dy.toStringAsFixed(2)}) '
-          'confidence=${confidenceRadius.toStringAsFixed(1)}m');
-    }
-
-    _positionController.add(Offset(_x, _y));
-    _stepController.add(_stepCount);
-
-    debugPrint(
-        '[HEATMAP:ACCEL] Step #$_stepCount '
-        'heading=${headingDeg.toStringAsFixed(0)}deg '
-        'pos=(${_x.toStringAsFixed(2)}, ${_y.toStringAsFixed(2)}) '
-        'stepLen=${validatedLength.toStringAsFixed(2)}m '
-        'confidence=\u00b1${confidenceRadius.toStringAsFixed(1)}m');
-  }
-
-  void stop() {
-    _compassSub?.cancel();
-    _compassSub = null;
+  /// Stop counting steps. Turns are still followed, so the direction is right
+  /// when the walk goes on.
+  void pause() {
     _accelSub?.cancel();
     _accelSub = null;
+  }
+
+  /// Go on from the position where [pause] was called.
+  void resume() {
+    _forgetLastSteps();
+    // The phone may have been in the background, where sensors are silent.
+    headingFilter.alignToNextCompass();
+    listenToSteps();
+  }
+
+  /// Stop all sensors. The position stays readable.
+  void stop() {
+    pause();
+    _compassSub?.cancel();
+    _compassSub = null;
+    _magnetometerSub?.cancel();
+    _magnetometerSub = null;
     _gyroSub?.cancel();
     _gyroSub = null;
+    _gravitySub?.cancel();
+    _gravitySub = null;
   }
 
   void dispose() {
     stop();
     _positionController.close();
-    _stepController.close();
+  }
+
+  void _forgetLastSteps() {
+    _lastStepMs = 0;
+    _filteredMagnitude = 0;
+    _prevFilteredMag = 0;
+    _rawPeakMag = 0;
+    _rising = false;
+    _validator.reset();
+  }
+
+  @protected
+  void listenToDirection() {
+    // On an Android phone without a magnetometer the compass plugin does not
+    // fail. It reports north all the time, so the sensor is checked directly.
+    _magnetometerSub = magnetometerEventStream(
+      samplingPeriod: SensorInterval.normalInterval,
+    ).listen(
+      (_) {
+        _magnetometerSub?.cancel();
+        _magnetometerSub = null;
+      },
+      onError: (Object error) {
+        _hasMagnetometer = false;
+        debugPrint('[HEATMAP] No compass: $error');
+      },
+      cancelOnError: true,
+    );
+
+    final compass = FlutterCompass.events;
+    if (compass == null) {
+      _compassWorks = false;
+    } else {
+      _compassSub = compass.listen(
+        (event) => onCompassReading(event.heading),
+        onError: (Object error) {
+          _compassWorks = false;
+          debugPrint('[HEATMAP] No compass: $error');
+        },
+      );
+    }
+
+    _gravitySub = accelerometerEventStream(
+      samplingPeriod: SensorInterval.uiInterval, // 15 per second
+    ).listen(
+      (event) => _yawRate.updateGravity(event.x, event.y, event.z),
+      // Without it the phone is taken as held flat.
+      onError: (Object error) => debugPrint('[HEATMAP] No gravity: $error'),
+      cancelOnError: true,
+    );
+
+    _gyroSub = gyroscopeEventStream(
+      samplingPeriod: _samplingPeriod,
+    ).listen(
+      (event) => _onGyroscope(
+        event.x,
+        event.y,
+        event.z,
+        event.timestamp.microsecondsSinceEpoch,
+      ),
+      onError: (Object error) {
+        _hasGyroscope = false;
+        debugPrint('[HEATMAP] No gyroscope: $error');
+      },
+      cancelOnError: true,
+    );
+  }
+
+  @protected
+  void listenToSteps() {
+    _accelSub = userAccelerometerEventStream(
+      samplingPeriod: _samplingPeriod,
+    ).listen(
+      (event) => processAccelSample(
+        math.sqrt(event.x * event.x + event.y * event.y + event.z * event.z),
+        event.timestamp.millisecondsSinceEpoch,
+      ),
+      onError: (Object error) {
+        _hasAccelerometer = false;
+        debugPrint('[HEATMAP] No accelerometer: $error');
+      },
+      cancelOnError: true,
+    );
+  }
+
+  /// Use a compass reading in degrees. Null means the compass has none.
+  @visibleForTesting
+  void onCompassReading(double? headingDeg) {
+    if (!_hasMagnetometer) return;
+    if (headingDeg == null || !headingDeg.isFinite) {
+      _compassWorks = false;
+      return;
+    }
+    _compassWorks = true;
+    headingFilter.updateCompass(headingDeg * math.pi / 180);
+  }
+
+  void _onGyroscope(double x, double y, double z, int timestampUs) {
+    final clockwise = _yawRate.clockwise(x, y, z);
+    _smoothedAngularVelocity = _rotationSmoothing * clockwise.abs() +
+        (1 - _rotationSmoothing) * _smoothedAngularVelocity;
+    headingFilter.updateGyro(clockwise, timestampUs);
+  }
+
+  /// Look for a step in one reading of how hard the phone is shaken.
+  @visibleForTesting
+  void processAccelSample(double rawMag, int timestampMs) {
+    _filteredMagnitude =
+        _smoothing * rawMag + (1 - _smoothing) * _filteredMagnitude;
+
+    final turningTooFast =
+        math.max(0.0, _smoothedAngularVelocity - _rotationThresholdRadPerSec);
+    final threshold = _stepThreshold +
+        math.min(turningTooFast * _rotationGain, _maxRotationBoost);
+
+    final peakIsOver = _rising && _filteredMagnitude < _prevFilteredMag;
+    if (peakIsOver) {
+      if (_rawPeakMag > threshold &&
+          timestampMs - _lastStepMs > _stepCooldownMs) {
+        _lastStepMs = timestampMs;
+        _onStep(timestampMs);
+      }
+      // Forget the peak even when it did not count. Otherwise the next tiny
+      // bump would be judged by this one's height and count as a step.
+      _rawPeakMag = 0;
+    }
+
+    _rising = _filteredMagnitude > _prevFilteredMag;
+    _prevFilteredMag = _filteredMagnitude;
+    if (_rising && rawMag > _rawPeakMag) _rawPeakMag = rawMag;
+  }
+
+  void _onStep(int timestampMs) {
+    final length = _validator.validateStep(stepLength, timestampMs);
+    if (length == null) return;
+
+    final heading = headingFilter.headingRad;
+    _stepCount++;
+    _distanceWalked += length;
+    _x += length * math.sin(heading);
+    _y += length * math.cos(heading);
+    headingFilter.markStep();
+
+    _positionController.add(position);
   }
 }

@@ -2,8 +2,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -17,7 +17,8 @@ import '../../../core/platform/platform_capabilities.dart';
 import '../providers/heatmap_providers.dart';
 import 'widgets/floor_card_selector.dart';
 import 'widgets/heatmap_painter.dart';
-import 'widgets/path_painter.dart';
+import 'widgets/signal_color.dart';
+import 'widgets/survey_image.dart';
 
 enum _ViewMode { path, heatmap, both }
 enum _EditMode { none, wall, label }
@@ -39,7 +40,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   bool _loading = true;
   _ViewMode _viewMode = _ViewMode.heatmap;
   _EditMode _editMode = _EditMode.none;
-  IdwGrid? _grid;
+  IdwGrid _grid = IdwGrid.empty();
   int _selectedFloor = 0;
   List<int> _availableFloors = [0];
 
@@ -60,8 +61,11 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   Offset? _labelDragWorld;
   bool _isLabelDragging = false;
 
-  // For PNG export
-  final _repaintKey = GlobalKey();
+  /// The map before zooming. Touches are converted to its coordinates.
+  final _mapKey = GlobalKey();
+
+  /// Zoom and position of the map. Kept while walls and labels are edited.
+  final _zoom = TransformationController();
 
   static const _idw = IdwService();
 
@@ -74,23 +78,27 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   @override
   void dispose() {
     _overlayNotifier.dispose();
+    _zoom.dispose();
     super.dispose();
   }
 
   Future<void> _loadData() async {
     final db = ref.read(heatmapDatabaseProvider);
     final session = await db.getSession(widget.sessionId);
-    final points = await db.getPoints(widget.sessionId);
+    var points = await db.getPoints(widget.sessionId);
     final walls = await db.getWalls(widget.sessionId);
     final labels = await db.getLabels(widget.sessionId);
 
-    // Detect available floors
+    // Without multi-floor there is no way to switch floors, so every reading
+    // belongs on the one map. Older surveys have readings marked as another
+    // floor.
+    if (!PlatformCapabilities.enableMultiFloor) {
+      points = [for (final p in points) p.copyWith(floor: 0)];
+    }
     final floors = points.map((p) => p.floor).toSet().toList()..sort();
     if (floors.isEmpty) floors.add(0);
-
-    // Compute IDW grid for current floor
-    final floorPoints = points.where((p) => p.floor == 0).toList();
-    final grid = floorPoints.length >= 2 ? _idw.compute(floorPoints) : null;
+    final grid = _idw
+        .compute(points.where((p) => p.floor == floors.first).toList());
 
     if (mounted) {
       setState(() {
@@ -113,7 +121,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
     final floorPts = _points.where((p) => p.floor == floor).toList();
     setState(() {
       _selectedFloor = floor;
-      _grid = floorPts.length >= 2 ? _idw.compute(floorPts) : null;
+      _grid = _idw.compute(floorPts);
     });
   }
 
@@ -162,17 +170,22 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
     }
 
     final fp = _floorPoints;
-    final rssiValues = fp.map((p) => p.rssi).toList();
-    final minRssi = rssiValues.isEmpty
-        ? 0
-        : rssiValues.reduce((a, b) => a < b ? a : b);
-    final maxRssi = rssiValues.isEmpty
-        ? 0
-        : rssiValues.reduce((a, b) => a > b ? a : b);
-    final avgRssi = rssiValues.isEmpty
-        ? 0
-        : (rssiValues.reduce((a, b) => a + b) / rssiValues.length).round();
-    final deadZones = fp.where((p) => p.rssi < -80).length;
+    final rssiValues = [
+      for (final p in fp)
+        if (p.connected) p.rssi,
+    ];
+    final hasSignal = rssiValues.isNotEmpty;
+    final lostConnection = rssiValues.length < fp.length;
+    final best = hasSignal ? '${rssiValues.reduce(math.max)} dBm' : '--';
+    final average = hasSignal
+        ? '${(rssiValues.reduce((a, b) => a + b) / rssiValues.length).round()} dBm'
+        : '--';
+    final worst = lostConnection
+        ? 'No WiFi'
+        : hasSignal
+            ? '${rssiValues.reduce(math.min)} dBm'
+            : '--';
+    final deadZones = fp.where(isDeadZone).length;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F7),
@@ -221,7 +234,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
                       ),
                       // Export button
                       GestureDetector(
-                        onTap: _exportPng,
+                        onTap: fp.isEmpty ? null : _exportPng,
                         child: Container(
                           padding: const EdgeInsets.all(6),
                           child: Icon(Icons.share_rounded,
@@ -240,15 +253,15 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
                       _Stat(label: 'Points', value: '${fp.length}'),
                       _Stat(
                           label: 'Best',
-                          value: '$maxRssi dBm',
+                          value: best,
                           color: const Color(0xFF00C853)),
                       _Stat(
                           label: 'Avg',
-                          value: '$avgRssi dBm',
+                          value: average,
                           color: const Color(0xFFFF9100)),
                       _Stat(
                           label: 'Worst',
-                          value: '$minRssi dBm',
+                          value: worst,
                           color: const Color(0xFFFF5252)),
                       if (deadZones > 0)
                         _Stat(
@@ -319,249 +332,158 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
-                  child: _editMode != _EditMode.none
-                      ? GestureDetector(
-                          onPanStart: _onPanStart,
-                          onPanUpdate: _onPanUpdate,
-                          onPanEnd: _onPanEnd,
-                          onTapUp: _onTapUp,
-                          child: Stack(
-                            children: [
-                              RepaintBoundary(
-                                key: _repaintKey,
-                                child: CustomPaint(
-                                  painter: _buildPainter(),
-                                  size: Size.infinite,
-                                ),
-                              ),
-                              CustomPaint(
-                                painter: _buildOverlayPainter(),
-                                size: Size.infinite,
-                              ),
-                            ],
-                          ),
-                        )
-                      : InteractiveViewer(
-                          minScale: 0.5,
-                          maxScale: 5.0,
-                          child: RepaintBoundary(
-                            key: _repaintKey,
-                            child: CustomPaint(
-                              painter: _buildPainter(),
-                              size: Size.infinite,
+                  child: fp.isEmpty
+                      ? Center(
+                          child: Text(
+                            'No readings in this survey',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: const Color(0xFF1A1A2E)
+                                  .withValues(alpha: 0.5),
                             ),
                           ),
-                        ),
+                        )
+                      : _buildMap(),
                 ),
               ),
             ),
 
-            // ── Edit hint ──
-            if (_editMode == _EditMode.wall)
-              Padding(
-                padding:
-                    const EdgeInsets.only(bottom: 4, left: 20, right: 20),
-                child: _selectedWallId != null
-                    ? Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Text(
-                            'Wall selected',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: Color(0xFFFF5252),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          GestureDetector(
-                            onTap: _deleteSelectedWall,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFF5252),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Text(
-                                'Delete',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          GestureDetector(
-                            onTap: () {
-                              setState(() => _selectedWallId = null);
-                              _repaintOverlay();
-                            },
-                            child: Text(
-                              'Cancel',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFF1A1A2E)
-                                    .withValues(alpha: 0.4),
-                              ),
-                            ),
-                          ),
-                        ],
-                      )
-                    : Text(
-                        'Drag to draw \u2022 Drag wall to move \u2022 Tap to select',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF1A1A2E)
-                              .withValues(alpha: 0.4),
-                        ),
-                      ),
-              ),
-            if (_editMode == _EditMode.label)
-              Padding(
-                padding:
-                    const EdgeInsets.only(bottom: 4, left: 20, right: 20),
-                child: _selectedLabelId != null
-                    ? Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              _labels
-                                      .where(
-                                          (l) => l.id == _selectedLabelId)
-                                      .firstOrNull
-                                      ?.name ??
-                                  'Label',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF0099FF),
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          GestureDetector(
-                            onTap: _renameSelectedLabel,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF0099FF),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Text(
-                                'Rename',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          GestureDetector(
-                            onTap: _deleteSelectedLabel,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFF5252),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Text(
-                                'Delete',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          GestureDetector(
-                            onTap: () {
-                              setState(() => _selectedLabelId = null);
-                              _repaintOverlay();
-                            },
-                            child: Text(
-                              'Cancel',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFF1A1A2E)
-                                    .withValues(alpha: 0.4),
-                              ),
-                            ),
-                          ),
-                        ],
-                      )
-                    : Text(
-                        'Tap to place label \u2022 Tap label to edit',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF1A1A2E)
-                              .withValues(alpha: 0.4),
-                        ),
-                      ),
-              ),
-
-            // ── Legend ──
-            const _GradientLegend(),
+            // The legend and the edit tools share one place, so the map keeps
+            // its size when editing begins.
+            SizedBox(
+              height: 52,
+              child: switch (_editMode) {
+                _EditMode.none => const _GradientLegend(),
+                _EditMode.wall => _buildWallTools(),
+                _EditMode.label => _buildLabelTools(),
+              },
+            ),
           ],
         ),
       ),
     );
   }
 
-  CustomPainter _buildPainter() {
+  Widget _buildWallTools() {
+    if (_selectedWallId == null) {
+      return const _EditHint(
+          'Drag to draw \u2022 Drag wall to move \u2022 Tap to select');
+    }
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Text(
+          'Wall selected',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: Color(0xFFFF5252),
+          ),
+        ),
+        _ToolButton(
+          label: 'Delete',
+          color: const Color(0xFFFF5252),
+          onTap: _deleteSelectedWall,
+        ),
+        _ToolButton(
+          label: 'Cancel',
+          onTap: () {
+            setState(() => _selectedWallId = null);
+            _repaintOverlay();
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLabelTools() {
+    if (_selectedLabelId == null) {
+      return const _EditHint('Tap to place label \u2022 Tap label to edit');
+    }
+    final name =
+        _labels.where((l) => l.id == _selectedLabelId).firstOrNull?.name;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(
+          child: Text(
+            name ?? 'Label',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF0099FF),
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        _ToolButton(
+          label: 'Rename',
+          color: const Color(0xFF0099FF),
+          onTap: _renameSelectedLabel,
+        ),
+        _ToolButton(
+          label: 'Delete',
+          color: const Color(0xFFFF5252),
+          onTap: _deleteSelectedLabel,
+        ),
+        _ToolButton(
+          label: 'Cancel',
+          onTap: () {
+            setState(() => _selectedLabelId = null);
+            _repaintOverlay();
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMap() {
+    final editing = _editMode != _EditMode.none;
+    return InteractiveViewer(
+      transformationController: _zoom,
+      minScale: 1,
+      maxScale: 5,
+      // While editing, a finger draws or moves instead of panning the map.
+      panEnabled: !editing,
+      scaleEnabled: !editing,
+      child: GestureDetector(
+        key: _mapKey,
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onPanStart: editing ? _onPanStart : null,
+        onPanUpdate: editing ? _onPanUpdate : null,
+        onPanEnd: editing ? _onPanEnd : null,
+        onTapUp: editing ? _onTapUp : null,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            RepaintBoundary(child: CustomPaint(painter: _buildPainter())),
+            if (editing) CustomPaint(painter: _buildOverlayPainter()),
+          ],
+        ),
+      ),
+    );
+  }
+
+  HeatmapPainter _buildPainter() {
     final fp = _floorPoints;
     final hidingLabelId = _isLabelDragging ? _selectedLabelId : null;
     final hidingWallIds = _isMovingWall
         ? _movingEndpoints.map((e) => e.wallId).toSet()
         : null;
 
-    switch (_viewMode) {
-      case _ViewMode.path:
-        return PathPainter(points: fp, showCurrentPosition: false);
-      case _ViewMode.heatmap:
-        if (_grid != null) {
-          return HeatmapPainter(
-            grid: _grid!,
-            points: fp,
-            walls: _walls,
-            labels: _labels,
-            showPath: false,
-            showDots: true,
-            draggingLabelId: hidingLabelId,
-            hiddenWallIds: hidingWallIds,
-          );
-        }
-        return PathPainter(points: fp, showCurrentPosition: false);
-      case _ViewMode.both:
-        if (_grid != null) {
-          return HeatmapPainter(
-            grid: _grid!,
-            points: fp,
-            walls: _walls,
-            labels: _labels,
-            showPath: true,
-            showDots: true,
-            opacity: 0.45,
-            draggingLabelId: hidingLabelId,
-            hiddenWallIds: hidingWallIds,
-          );
-        }
-        return PathPainter(points: fp, showCurrentPosition: false);
-    }
+    return HeatmapPainter(
+      grid: _grid,
+      points: fp,
+      walls: _walls,
+      labels: _labels,
+      showHeatmap: _viewMode != _ViewMode.path,
+      showPath: _viewMode != _ViewMode.heatmap,
+      colorPath: _viewMode == _ViewMode.path,
+      opacity: _viewMode == _ViewMode.both ? 0.45 : 0.55,
+      draggingLabelId: hidingLabelId,
+      hiddenWallIds: hidingWallIds,
+    );
   }
 
   // ── Overlay painter builder ──
@@ -575,7 +497,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
         !_isMovingWall &&
         _isDragging &&
         _dragCurrentWorld != null) {
-      final renderBox = _repaintKey.currentContext?.findRenderObject();
+      final renderBox = _mapKey.currentContext?.findRenderObject();
       if (renderBox != null && renderBox is RenderBox) {
         final raw = _dragCurrentWorld!;
         final snapped = _snapToEndpoint(raw, renderBox.size);
@@ -595,7 +517,6 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
     return WallEditOverlayPainter(
       walls: _walls,
       labels: _labels,
-      points: _floorPoints,
       grid: _grid,
       dragStart: (_editMode == _EditMode.wall && !_isMovingWall)
           ? _dragStartWorld
@@ -647,7 +568,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   // ── Wall drag handlers (draw new + move existing) ──
 
   void _onWallPanStart(DragStartDetails details) {
-    final renderBox = _repaintKey.currentContext?.findRenderObject();
+    final renderBox = _mapKey.currentContext?.findRenderObject();
     if (renderBox == null || renderBox is! RenderBox) return;
 
     final localPos = renderBox.globalToLocal(details.globalPosition);
@@ -706,7 +627,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   }
 
   void _onWallPanUpdate(DragUpdateDetails details) {
-    final renderBox = _repaintKey.currentContext?.findRenderObject();
+    final renderBox = _mapKey.currentContext?.findRenderObject();
     if (renderBox == null || renderBox is! RenderBox) return;
 
     final localPos = renderBox.globalToLocal(details.globalPosition);
@@ -724,7 +645,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
     if (_dragStartWorld == null) return;
     final startCanvas = _worldToCanvas(_dragStartWorld!, size);
     if (startCanvas != null && !_isDragging) {
-      if ((localPos - startCanvas).distance > 10) {
+      if ((localPos - startCanvas).distance > _touch(10)) {
         _isDragging = true;
       }
     }
@@ -755,6 +676,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
       );
 
       ref.read(heatmapDatabaseProvider).addWall(wall).then((id) {
+        if (!mounted) return;
         setState(() {
           _walls.add(WallSegment(
             id: id,
@@ -841,7 +763,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   void _onLabelPanStart(DragStartDetails details) {
     if (_selectedLabelId == null) return;
 
-    final renderBox = _repaintKey.currentContext?.findRenderObject();
+    final renderBox = _mapKey.currentContext?.findRenderObject();
     if (renderBox == null || renderBox is! RenderBox) return;
 
     final localPos = renderBox.globalToLocal(details.globalPosition);
@@ -855,7 +777,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
     final labelCanvas = _worldToCanvas(Offset(label.x, label.y), size);
     if (labelCanvas == null) return;
 
-    if ((localPos - labelCanvas).distance < 40) {
+    if ((localPos - labelCanvas).distance < _touch(40)) {
       final world = _canvasToWorld(localPos, size);
       if (world == null) return;
       setState(() {
@@ -869,7 +791,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   void _onLabelPanUpdate(DragUpdateDetails details) {
     if (!_isLabelDragging) return;
 
-    final renderBox = _repaintKey.currentContext?.findRenderObject();
+    final renderBox = _mapKey.currentContext?.findRenderObject();
     if (renderBox == null || renderBox is! RenderBox) return;
 
     final localPos = renderBox.globalToLocal(details.globalPosition);
@@ -894,6 +816,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
           .read(heatmapDatabaseProvider)
           .updateLabel(id, x: newPos.dx, y: newPos.dy)
           .then((_) {
+        if (!mounted) return;
         setState(() {
           final idx = _labels.indexWhere((l) => l.id == id);
           if (idx >= 0) {
@@ -920,7 +843,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   // ── Tap handler (wall deletion + label placement) ──
 
   void _onTapUp(TapUpDetails details) {
-    final renderBox = _repaintKey.currentContext?.findRenderObject();
+    final renderBox = _mapKey.currentContext?.findRenderObject();
     if (renderBox == null || renderBox is! RenderBox) return;
 
     final localPos = renderBox.globalToLocal(details.globalPosition);
@@ -934,7 +857,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   }
 
   void _handleWallSelection(Offset canvasPos, Size size) {
-    const hitThreshold = 20.0;
+    final hitThreshold = _touch(20);
 
     int? closestId;
     double closestDist = double.infinity;
@@ -959,6 +882,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
     if (_selectedWallId == null) return;
     final id = _selectedWallId!;
     ref.read(heatmapDatabaseProvider).deleteWall(id).then((_) {
+      if (!mounted) return;
       setState(() {
         _walls.removeWhere((w) => w.id == id);
         _selectedWallId = null;
@@ -969,27 +893,19 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
 
   // ── Coordinate transforms ──
 
-  Offset? _canvasToWorld(Offset canvasPos, Size size) {
-    final t = _computeTransform(size);
-    if (t == null) return null;
-    final worldX = (canvasPos.dx - t.offX) / t.scale;
-    final worldY = -(canvasPos.dy - t.offY) / t.scale;
-    return Offset(worldX, worldY);
-  }
+  Offset? _canvasToWorld(Offset canvasPos, Size size) =>
+      _computeTransform(size)?.toWorld(canvasPos);
 
-  Offset? _worldToCanvas(Offset world, Size size) {
-    final t = _computeTransform(size);
-    if (t == null) return null;
-    return t.toCanvas(world.dx, world.dy);
-  }
+  Offset? _worldToCanvas(Offset world, Size size) =>
+      _computeTransform(size)?.toCanvas(world.dx, world.dy);
 
-  CanvasTransform? _computeTransform(Size size) {
-    return CanvasTransform.compute(
-      points: _floorPoints,
-      grid: _grid,
-      size: size,
-    );
-  }
+  CanvasTransform? _computeTransform(Size size) =>
+      CanvasTransform.compute(grid: _grid, size: size);
+
+  /// Convert a length on the screen to a length on the zoomed map, so that a
+  /// finger is equally precise at every zoom.
+  double _touch(double screenPixels) =>
+      screenPixels / _zoom.value.getMaxScaleOnAxis();
 
   // ── Geometry helpers ──
 
@@ -1026,8 +942,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
     final t = _computeTransform(size);
     if (t == null) return world;
 
-    const pixelThreshold = 20.0;
-    final worldThreshold = pixelThreshold / t.scale;
+    final worldThreshold = _touch(20) / t.scale;
 
     Offset? closest;
     double closestDist = double.infinity;
@@ -1047,8 +962,8 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
 
   /// Find nearest wall endpoint within pixel threshold. Returns world pos + wall info.
   ({Offset worldPos, int wallId, bool isStart})? _findNearestWallEndpoint(
-      Offset canvasPos, Size size,
-      {double pixelThreshold = 20.0}) {
+      Offset canvasPos, Size size) {
+    final pixelThreshold = _touch(20);
     double closestDist = double.infinity;
     ({Offset worldPos, int wallId, bool isStart})? closest;
 
@@ -1108,8 +1023,8 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   }
 
   /// Find nearest wall body (segment, not endpoint) within pixel threshold.
-  int? _findNearestWallBody(Offset canvasPos, Size size,
-      {double pixelThreshold = 20.0}) {
+  int? _findNearestWallBody(Offset canvasPos, Size size) {
+    final pixelThreshold = _touch(20);
     double closestDist = double.infinity;
     int? closestId;
 
@@ -1198,7 +1113,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   }
 
   int? _findNearestLabel(Offset canvasPos, Size size) {
-    const hitThreshold = 30.0;
+    final hitThreshold = _touch(30);
     int? closestId;
     double closestDist = double.infinity;
 
@@ -1238,6 +1153,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
       ),
     );
 
+    if (!mounted) return;
     if (name != null && name.trim().isNotEmpty) {
       final label = RoomLabel(
         sessionId: widget.sessionId,
@@ -1246,6 +1162,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
         name: name.trim(),
       );
       final id = await ref.read(heatmapDatabaseProvider).addLabel(label);
+      if (!mounted) return;
       setState(() {
         _labels.add(RoomLabel(
           id: id,
@@ -1285,11 +1202,13 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
       ),
     );
 
+    if (!mounted) return;
     if (newName != null && newName.trim().isNotEmpty) {
-      final id = _selectedLabelId!;
+      final id = label.id!;
       await ref
           .read(heatmapDatabaseProvider)
           .updateLabel(id, name: newName.trim());
+      if (!mounted) return;
       setState(() {
         final idx = _labels.indexWhere((l) => l.id == id);
         if (idx >= 0) {
@@ -1310,6 +1229,7 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
     if (_selectedLabelId == null) return;
     final id = _selectedLabelId!;
     ref.read(heatmapDatabaseProvider).deleteLabel(id).then((_) {
+      if (!mounted) return;
       setState(() {
         _labels.removeWhere((l) => l.id == id);
         _selectedLabelId = null;
@@ -1354,10 +1274,12 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
       ),
     );
 
+    if (!mounted) return;
     if (newName != null && newName.trim().isNotEmpty) {
       await ref
           .read(heatmapDatabaseProvider)
           .renameSession(widget.sessionId, newName.trim());
+      if (!mounted) return;
       ref.read(heatmapSessionsProvider.notifier).load();
       setState(() {
         _session = _session!.copyWith(name: newName.trim());
@@ -1368,23 +1290,24 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
   // ── PNG export ──
 
   Future<void> _exportPng() async {
+    final session = _session!;
     try {
-      final boundary = _repaintKey.currentContext?.findRenderObject();
-      if (boundary == null || boundary is! RenderRepaintBoundary) return;
-
-      final image = await boundary.toImage(pixelRatio: 3.0);
-      final byteData =
-          await image.toByteData(format: ui.ImageByteFormat.png);
+      final image = await renderSurveyImage(
+        title: session.name,
+        createdAt: session.createdAt,
+        painter: _buildPainter(),
+      );
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
       if (byteData == null) return;
 
       final dir = await getTemporaryDirectory();
-      final filePath =
-          '${dir.path}/heatmap_${DateTime.now().millisecondsSinceEpoch}.png';
-      final file = File(filePath);
+      final file = File(
+          '${dir.path}/heatmap_${DateTime.now().millisecondsSinceEpoch}.png');
       await file.writeAsBytes(byteData.buffer.asUint8List());
 
       await Share.shareXFiles([XFile(file.path)],
-          text: 'WiFi Heatmap: ${_session!.name}');
+          text: 'WiFi Heatmap: ${session.name}');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1511,6 +1434,65 @@ class _EditButton extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EditHint extends StatelessWidget {
+  final String text;
+  const _EditHint(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: const Color(0xFF1A1A2E).withValues(alpha: 0.5),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small button below the map. The area around it can be tapped too.
+class _ToolButton extends StatelessWidget {
+  final String label;
+
+  /// Background. Null makes it a plain text button.
+  final Color? color;
+  final VoidCallback onTap;
+
+  const _ToolButton({required this.label, required this.onTap, this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 11, 0, 11),
+        child: Container(
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: color == null
+                  ? const Color(0xFF1A1A2E).withValues(alpha: 0.5)
+                  : Colors.white,
+            ),
+          ),
         ),
       ),
     );

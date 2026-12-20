@@ -22,6 +22,15 @@ Offset _toCanvas(
 }
 
 void main() {
+  test('the same painter can paint twice', () {
+    final painter = PathPainter(points: [_pt(0, 0), _pt(1, 1)]);
+    for (var i = 0; i < 2; i++) {
+      final recorder = PictureRecorder();
+      painter.paint(Canvas(recorder), const Size(400, 800));
+      recorder.endRecording().dispose();
+    }
+  });
+
   const canvasSize = Size(400, 800); // typical phone portrait
 
   group('PathPainter.computeViewport', () {

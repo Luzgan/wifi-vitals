@@ -86,10 +86,6 @@ class StepValidator {
       }
     }
 
-    debugPrint(
-        '[HEATMAP:STEP] Accepted: '
-        'len=${proposedStepLength.toStringAsFixed(2)}m '
-        'windowSteps=${_recentStepTimestamps.length}');
     return proposedStepLength;
   }
 

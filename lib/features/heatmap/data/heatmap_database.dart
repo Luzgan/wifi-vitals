@@ -6,26 +6,31 @@ import 'models/room_label.dart';
 import 'models/wall_segment.dart';
 
 class HeatmapDatabase {
-  static Database? _db;
+  /// Where the database file is. Null means the app's own folder.
+  final String? path;
 
-  Future<Database> get database async {
-    if (_db != null) return _db!;
-    _db = await _open();
-    return _db!;
-  }
+  Future<Database>? _db;
+
+  HeatmapDatabase({this.path});
+
+  Future<Database> get database => _db ??= _open();
 
   Future<Database> _open() async {
-    final dir = await getApplicationDocumentsDirectory();
-    final path = '${dir.path}/heatmap.db';
+    final file = path ??
+        '${(await getApplicationDocumentsDirectory()).path}/heatmap.db';
     return openDatabase(
-      path,
-      version: 2,
+      file,
+      version: 3,
       onCreate: (db, version) async {
         await _createAllTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createV2Tables(db);
+        }
+        if (oldVersion < 3) {
+          await db.execute(
+              'ALTER TABLE points ADD COLUMN connected INTEGER NOT NULL DEFAULT 1');
         }
       },
     );
@@ -48,6 +53,7 @@ class HeatmapDatabase {
         y REAL NOT NULL,
         floor INTEGER NOT NULL DEFAULT 0,
         rssi INTEGER NOT NULL,
+        connected INTEGER NOT NULL DEFAULT 1,
         ssid TEXT,
         bssid TEXT,
         frequency INTEGER,
@@ -139,24 +145,27 @@ class HeatmapDatabase {
 
   // ── Points ──
 
-  Future<void> addPoint(HeatmapPoint point) async {
+  /// Store a point and return its id.
+  Future<int> addPoint(HeatmapPoint point) async {
     final db = await database;
-    await db.insert('points', point.toMap());
+    return db.insert('points', point.toMap());
   }
 
-  /// Batch-update x,y coordinates for corrected points (e.g. loop closure).
+  /// Store new positions for points that are already in the database.
   Future<void> updatePointPositions(List<HeatmapPoint> points) async {
     final db = await database;
     final batch = db.batch();
     for (final p in points) {
-      if (p.id != null) {
-        batch.update(
-          'points',
-          {'x': p.x, 'y': p.y},
-          where: 'id = ?',
-          whereArgs: [p.id],
-        );
+      final id = p.id;
+      if (id == null) {
+        throw ArgumentError('This point was never stored, so it has no id');
       }
+      batch.update(
+        'points',
+        {'x': p.x, 'y': p.y},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
     }
     await batch.commit(noResult: true);
   }
@@ -167,7 +176,7 @@ class HeatmapDatabase {
       'points',
       where: 'sessionId = ?',
       whereArgs: [sessionId],
-      orderBy: 'timestamp ASC',
+      orderBy: 'timestamp ASC, id ASC',
     );
     return rows.map(HeatmapPoint.fromMap).toList();
   }

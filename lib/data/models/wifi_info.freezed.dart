@@ -37,6 +37,9 @@ mixin _$WifiInfo {
   String? get wifiStandard => throw _privateConstructorUsedError;
   String? get ipAddress => throw _privateConstructorUsedError;
 
+  /// False when the WiFi is connected but Android found no internet on it.
+  bool get hasInternet => throw _privateConstructorUsedError;
+
   /// Serializes this WifiInfo to a JSON map.
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
 
@@ -68,6 +71,7 @@ abstract class $WifiInfoCopyWith<$Res> {
     double? maxRxLinkSpeed,
     String? wifiStandard,
     String? ipAddress,
+    bool hasInternet,
   });
 }
 
@@ -101,6 +105,7 @@ class _$WifiInfoCopyWithImpl<$Res, $Val extends WifiInfo>
     Object? maxRxLinkSpeed = freezed,
     Object? wifiStandard = freezed,
     Object? ipAddress = freezed,
+    Object? hasInternet = null,
   }) {
     return _then(
       _value.copyWith(
@@ -164,6 +169,10 @@ class _$WifiInfoCopyWithImpl<$Res, $Val extends WifiInfo>
                 ? _value.ipAddress
                 : ipAddress // ignore: cast_nullable_to_non_nullable
                       as String?,
+            hasInternet: null == hasInternet
+                ? _value.hasInternet
+                : hasInternet // ignore: cast_nullable_to_non_nullable
+                      as bool,
           )
           as $Val,
     );
@@ -195,6 +204,7 @@ abstract class _$$WifiInfoImplCopyWith<$Res>
     double? maxRxLinkSpeed,
     String? wifiStandard,
     String? ipAddress,
+    bool hasInternet,
   });
 }
 
@@ -227,6 +237,7 @@ class __$$WifiInfoImplCopyWithImpl<$Res>
     Object? maxRxLinkSpeed = freezed,
     Object? wifiStandard = freezed,
     Object? ipAddress = freezed,
+    Object? hasInternet = null,
   }) {
     return _then(
       _$WifiInfoImpl(
@@ -290,6 +301,10 @@ class __$$WifiInfoImplCopyWithImpl<$Res>
             ? _value.ipAddress
             : ipAddress // ignore: cast_nullable_to_non_nullable
                   as String?,
+        hasInternet: null == hasInternet
+            ? _value.hasInternet
+            : hasInternet // ignore: cast_nullable_to_non_nullable
+                  as bool,
       ),
     );
   }
@@ -314,6 +329,7 @@ class _$WifiInfoImpl implements _WifiInfo {
     this.maxRxLinkSpeed,
     this.wifiStandard,
     this.ipAddress,
+    this.hasInternet = true,
   });
 
   factory _$WifiInfoImpl.fromJson(Map<String, dynamic> json) =>
@@ -351,9 +367,14 @@ class _$WifiInfoImpl implements _WifiInfo {
   @override
   final String? ipAddress;
 
+  /// False when the WiFi is connected but Android found no internet on it.
+  @override
+  @JsonKey()
+  final bool hasInternet;
+
   @override
   String toString() {
-    return 'WifiInfo(ssid: $ssid, bssid: $bssid, rssi: $rssi, rssiEstimated: $rssiEstimated, frequency: $frequency, channel: $channel, linkSpeed: $linkSpeed, security: $security, networkId: $networkId, txLinkSpeed: $txLinkSpeed, rxLinkSpeed: $rxLinkSpeed, maxTxLinkSpeed: $maxTxLinkSpeed, maxRxLinkSpeed: $maxRxLinkSpeed, wifiStandard: $wifiStandard, ipAddress: $ipAddress)';
+    return 'WifiInfo(ssid: $ssid, bssid: $bssid, rssi: $rssi, rssiEstimated: $rssiEstimated, frequency: $frequency, channel: $channel, linkSpeed: $linkSpeed, security: $security, networkId: $networkId, txLinkSpeed: $txLinkSpeed, rxLinkSpeed: $rxLinkSpeed, maxTxLinkSpeed: $maxTxLinkSpeed, maxRxLinkSpeed: $maxRxLinkSpeed, wifiStandard: $wifiStandard, ipAddress: $ipAddress, hasInternet: $hasInternet)';
   }
 
   @override
@@ -386,7 +407,9 @@ class _$WifiInfoImpl implements _WifiInfo {
             (identical(other.wifiStandard, wifiStandard) ||
                 other.wifiStandard == wifiStandard) &&
             (identical(other.ipAddress, ipAddress) ||
-                other.ipAddress == ipAddress));
+                other.ipAddress == ipAddress) &&
+            (identical(other.hasInternet, hasInternet) ||
+                other.hasInternet == hasInternet));
   }
 
   @JsonKey(includeFromJson: false, includeToJson: false)
@@ -408,6 +431,7 @@ class _$WifiInfoImpl implements _WifiInfo {
     maxRxLinkSpeed,
     wifiStandard,
     ipAddress,
+    hasInternet,
   );
 
   /// Create a copy of WifiInfo
@@ -441,6 +465,7 @@ abstract class _WifiInfo implements WifiInfo {
     final double? maxRxLinkSpeed,
     final String? wifiStandard,
     final String? ipAddress,
+    final bool hasInternet,
   }) = _$WifiInfoImpl;
 
   factory _WifiInfo.fromJson(Map<String, dynamic> json) =
@@ -476,6 +501,10 @@ abstract class _WifiInfo implements WifiInfo {
   String? get wifiStandard;
   @override
   String? get ipAddress;
+
+  /// False when the WiFi is connected but Android found no internet on it.
+  @override
+  bool get hasInternet;
 
   /// Create a copy of WifiInfo
   /// with the given fields replaced by the non-null parameter values.

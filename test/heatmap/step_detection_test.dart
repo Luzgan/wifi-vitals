@@ -314,6 +314,40 @@ void main() {
     });
   });
 
+  group('A step with two bumps', () {
+    /// The heel and the push-off: two peaks above the threshold, 180 ms apart.
+    List<(double, int)> twoBumps({required int steps, required int hz}) {
+      const periodMs = 700;
+      double bump(double ms, double at, double height) =>
+          height * math.exp(-math.pow((ms - at) / 45, 2));
+      return [
+        for (var ms = 0; ms < steps * periodMs; ms += 1000 ~/ hz)
+          (
+            0.3 +
+                bump((ms % periodMs).toDouble(), 200, 3.2) +
+                bump((ms % periodMs).toDouble(), 380, 2.4),
+            1000 + ms
+          ),
+      ];
+    }
+
+    for (final hz in [15, 25, 50, 100]) {
+      test('counts once at $hz readings per second', () {
+        feedSamples(service, twoBumps(steps: 30, hz: hz));
+        expect(service.stepCount, inInclusiveRange(29, 31));
+      });
+    }
+
+    test('a peak that came too early is forgotten', () {
+      feedSamples(service, [
+        (0.2, 1000), (3.0, 1020), (0.2, 1040), // counts
+        (0.2, 1200), (3.0, 1220), (0.2, 1240), // too early
+        (0.2, 1500), (0.9, 1520), (0.2, 1540), // only a tremble
+      ]);
+      expect(service.stepCount, 1);
+    });
+  });
+
   group('Rotation gating', () {
     test('turning in place rejects borderline steps', () {
       // Simulate high angular velocity (turning in place at ~86°/s)

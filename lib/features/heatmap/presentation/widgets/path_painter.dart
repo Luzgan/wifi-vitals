@@ -1,11 +1,12 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../data/models/heatmap_point.dart';
+import 'signal_color.dart';
 
-/// Paints the walked path on a canvas, each segment colored by RSSI.
+/// Paints the path while a survey is being recorded, colored by signal.
 ///
-/// Red = weak signal (-90 dBm), yellow = moderate (-65 dBm), green = strong (-40 dBm).
-/// Current position shown as a pulsing blue dot with a heading indicator.
+/// The current position is a blue dot in the middle of the canvas, with a line
+/// for the direction and a circle for the accuracy.
 class PathPainter extends CustomPainter {
   final List<HeatmapPoint> points;
   final double currentX;
@@ -13,14 +14,8 @@ class PathPainter extends CustomPainter {
   final double headingDeg;
   final bool showCurrentPosition;
 
-  /// Confidence radius in meters. Drawn as a translucent circle around the
-  /// current position to visualize position uncertainty.
-  final double confidenceRadius;
-
-  /// Meters per pixel — computed from the data bounds to fit the canvas.
-  late final double scale;
-  late final double offsetX;
-  late final double offsetY;
+  /// How far the real position may be from the shown one, in meters.
+  final double accuracyRadius;
 
   PathPainter({
     required this.points,
@@ -28,7 +23,7 @@ class PathPainter extends CustomPainter {
     this.currentY = 0,
     this.headingDeg = 0,
     this.showCurrentPosition = true,
-    this.confidenceRadius = 0,
+    this.accuracyRadius = 0,
   });
 
   @override
@@ -42,23 +37,23 @@ class PathPainter extends CustomPainter {
       currentX: currentX,
       currentY: currentY,
     );
-    scale = vp.scale;
-    offsetX = vp.offsetX;
-    offsetY = vp.offsetY;
+    // y grows to the north on the map and downwards on the canvas.
+    Offset toCanvas(double x, double y) =>
+        Offset(x * vp.scale + vp.offsetX, -y * vp.scale + vp.offsetY);
 
     // Draw path segments
     for (var i = 1; i < points.length; i++) {
       final prev = points[i - 1];
       final curr = points[i];
 
-      final p1 = _toCanvas(prev.x, prev.y);
-      final p2 = _toCanvas(curr.x, curr.y);
+      final p1 = toCanvas(prev.x, prev.y);
+      final p2 = toCanvas(curr.x, curr.y);
 
       canvas.drawLine(
         p1,
         p2,
         Paint()
-          ..color = _rssiColor(curr.rssi)
+          ..color = pointColor(curr)
           ..strokeWidth = 4
           ..strokeCap = StrokeCap.round,
       );
@@ -66,26 +61,12 @@ class PathPainter extends CustomPainter {
 
     // Draw measurement dots
     for (final p in points) {
-      final c = _toCanvas(p.x, p.y);
-      canvas.drawCircle(
-        c,
-        3,
-        Paint()..color = _rssiColor(p.rssi),
-      );
-      // White border
-      canvas.drawCircle(
-        c,
-        3,
-        Paint()
-          ..color = Colors.white
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1,
-      );
+      drawReading(canvas, toCanvas(p.x, p.y), p, radius: 3);
     }
 
     // Draw start marker
     if (points.isNotEmpty) {
-      final start = _toCanvas(points.first.x, points.first.y);
+      final start = toCanvas(points.first.x, points.first.y);
       canvas.drawCircle(start, 6, Paint()..color = Colors.white);
       canvas.drawCircle(
         start,
@@ -99,7 +80,7 @@ class PathPainter extends CustomPainter {
 
     // Draw current position
     if (showCurrentPosition) {
-      final pos = _toCanvas(currentX, currentY);
+      final pos = toCanvas(currentX, currentY);
 
       // Heading indicator (line from center outward)
       final headingRad = headingDeg * math.pi / 180;
@@ -114,9 +95,9 @@ class PathPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round,
       );
 
-      // Confidence radius circle (drawn behind the dot)
-      if (confidenceRadius > 0) {
-        final radiusPx = confidenceRadius * scale;
+      // Accuracy circle (drawn behind the dot)
+      if (accuracyRadius > 0) {
+        final radiusPx = accuracyRadius * vp.scale;
         // Only draw if at least a few pixels — avoid sub-pixel rendering
         if (radiusPx > 3) {
           canvas.drawCircle(
@@ -189,37 +170,6 @@ class PathPainter extends CustomPainter {
     final offY = size.height / 2 + currentY * s;
 
     return (scale: s, offsetX: offX, offsetY: offY);
-  }
-
-  Offset _toCanvas(double x, double y) {
-    // Flip y: in our coordinate system y=north (up), but canvas y goes down.
-    return Offset(x * scale + offsetX, -y * scale + offsetY + 0);
-  }
-
-  /// Map RSSI to color: -90 dBm = red, -65 dBm = yellow, -40 dBm = green.
-  Color _rssiColor(int rssi) {
-    // Clamp to -90..-30 range
-    final clamped = rssi.clamp(-90, -30);
-    // Normalize to 0..1 (0 = worst, 1 = best)
-    final t = (clamped - (-90)) / (-30 - (-90)); // 0..1
-
-    if (t < 0.5) {
-      // Red → Yellow
-      final tt = t / 0.5;
-      return Color.lerp(
-        const Color(0xFFFF5252),
-        const Color(0xFFFF9100),
-        tt,
-      )!;
-    } else {
-      // Yellow → Green
-      final tt = (t - 0.5) / 0.5;
-      return Color.lerp(
-        const Color(0xFFFF9100),
-        const Color(0xFF00C853),
-        tt,
-      )!;
-    }
   }
 
   @override

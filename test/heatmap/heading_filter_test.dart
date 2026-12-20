@@ -11,14 +11,14 @@ void main() {
 
   group('HeadingFilter initialization', () {
     test('starts uninitialized', () {
-      expect(filter.isInitialized, false);
+      expect(filter.hasCompassReference, false);
       expect(filter.headingRad, 0);
     });
 
     test('first compass reading initializes heading directly', () {
       final north = 0.0;
       filter.updateCompass(north);
-      expect(filter.isInitialized, true);
+      expect(filter.hasCompassReference, true);
       expect(filter.headingRad, closeTo(north, 0.001));
     });
 
@@ -28,10 +28,42 @@ void main() {
       expect(filter.headingRad, closeTo(east, 0.001));
     });
 
-    test('gyro updates are ignored before compass initializes', () {
-      filter.updateGyro(1.0, 1000000); // 1 rad/s
-      filter.updateGyro(1.0, 1016667); // +16.667ms
-      expect(filter.headingRad, 0); // still 0, not moved
+    test('the gyroscope alone follows turns from the starting direction', () {
+      for (var i = 0; i <= 50; i++) {
+        filter.updateGyro(math.pi / 2, 1000000 + i * 20000); // 90 deg in 1 s
+      }
+      expect(filter.hasCompassReference, false);
+      expect(filter.headingDeg, closeTo(90, 0.1));
+    });
+  });
+
+  group('HeadingFilter compass that comes in late', () {
+    test('before the first step it sets the direction', () {
+      filter.updateGyro(1, 1000000);
+      filter.updateGyro(1, 1100000);
+      filter.updateCompass(math.pi);
+      expect(filter.headingDeg, closeTo(180, 0.1));
+    });
+
+    test('after a step it must not turn the map', () {
+      filter.markStep();
+      filter.updateCompass(math.pi);
+      expect(filter.headingDeg, closeTo(0, 0.1));
+
+      // From then on it holds that direction and follows later turns.
+      for (var i = 0; i < 300; i++) {
+        filter.updateCompass(math.pi + math.pi / 2);
+      }
+      expect(filter.headingDeg, closeTo(90, 1));
+    });
+
+    test('after a break the next reading is used as it is', () {
+      filter.updateCompass(0);
+      filter.alignToNextCompass();
+      filter.updateCompass(math.pi / 2);
+      expect(filter.headingDeg, closeTo(90, 0.1));
+      filter.updateCompass(0);
+      expect(filter.headingDeg, closeTo(87.3, 0.1)); // 3% of the way back
     });
   });
 
@@ -134,10 +166,10 @@ void main() {
   group('HeadingFilter reset', () {
     test('reset clears all state', () {
       filter.updateCompass(math.pi / 2); // east
-      expect(filter.isInitialized, true);
+      expect(filter.hasCompassReference, true);
 
       filter.reset();
-      expect(filter.isInitialized, false);
+      expect(filter.hasCompassReference, false);
       expect(filter.headingRad, 0);
     });
   });

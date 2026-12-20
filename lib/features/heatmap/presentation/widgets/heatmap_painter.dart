@@ -1,21 +1,27 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../data/models/heatmap_point.dart';
 import '../../data/models/room_label.dart';
 import '../../data/models/wall_segment.dart';
 import '../../data/services/idw_service.dart';
+import 'signal_color.dart';
 
-/// Paints an IDW-interpolated heatmap overlay on the canvas.
+/// Paints a finished survey: the colored squares, the path, the readings, the
+/// walls and the room labels.
 ///
-/// Semi-transparent colored rectangles for each grid cell, with optional
-/// measurement dots, path line, walls, room labels, and dead zone highlights.
+/// Every view of a survey uses this painter, so walls and labels are always in
+/// the same place.
 class HeatmapPainter extends CustomPainter {
   final IdwGrid grid;
   final List<HeatmapPoint> points;
   final List<WallSegment> walls;
   final List<RoomLabel> labels;
+  final bool showHeatmap;
   final bool showPath;
-  final bool showDots;
+
+  /// Color the path by signal instead of drawing it in gray.
+  final bool colorPath;
   final bool showDeadZones;
   final double opacity;
   final int? draggingLabelId;
@@ -26,8 +32,9 @@ class HeatmapPainter extends CustomPainter {
     required this.points,
     this.walls = const [],
     this.labels = const [],
+    this.showHeatmap = true,
     this.showPath = true,
-    this.showDots = true,
+    this.colorPath = false,
     this.showDeadZones = true,
     this.opacity = 0.55,
     this.draggingLabelId,
@@ -36,76 +43,42 @@ class HeatmapPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (grid.isEmpty) return;
+    final transform = CanvasTransform.compute(grid: grid, size: size);
+    if (transform == null) return;
+    final toCanvas = transform.toCanvas;
 
-    // Compute transform from world-space to canvas-space.
-    const padding = 2.0; // meters
-    final minX = grid.minX - padding;
-    final maxX = grid.maxX + padding;
-    final minY = grid.minY - padding;
-    final maxY = grid.maxY + padding;
-
-    final rangeX = maxX - minX;
-    final rangeY = maxY - minY;
-
-    late final double scale;
-    late final double offX;
-    late final double offY;
-
-    if (rangeX <= 0 && rangeY <= 0) {
-      scale = size.width / 10;
-      offX = size.width / 2;
-      offY = size.height / 2;
-    } else {
-      final scaleX = rangeX > 0 ? size.width / rangeX : double.infinity;
-      final scaleY = rangeY > 0 ? size.height / rangeY : double.infinity;
-      scale = math.min(scaleX, scaleY);
-      offX = (size.width - rangeX * scale) / 2 - minX * scale;
-      offY = (size.height - rangeY * scale) / 2 + maxY * scale;
-    }
-
-    Offset toCanvas(double x, double y) {
-      return Offset(x * scale + offX, -y * scale + offY);
-    }
-
-    // ── Draw heatmap grid cells ──
-    final cellW = (grid.maxX - grid.minX) / grid.cols;
-    final cellH = (grid.maxY - grid.minY) / grid.rows;
-    final cellPaint = Paint();
-
-    for (var row = 0; row < grid.rows; row++) {
-      for (var col = 0; col < grid.cols; col++) {
-        final rssi = grid.valueAt(row, col);
-        final color = _rssiColor(rssi.round()).withValues(alpha: opacity);
-
-        final wx = grid.minX + col * cellW;
-        final wy = grid.minY + row * cellH;
-
-        final topLeft = toCanvas(wx, wy + cellH);
-        final bottomRight = toCanvas(wx + cellW, wy);
-
-        cellPaint.color = color;
-        canvas.drawRect(Rect.fromPoints(topLeft, bottomRight), cellPaint);
+    // ── Colored squares ──
+    if (showHeatmap) {
+      final cellW = (grid.maxX - grid.minX) / grid.cols;
+      final cellH = (grid.maxY - grid.minY) / grid.rows;
+      // Smoothed edges would leave thin lines between the squares.
+      final cellPaint = Paint()..isAntiAlias = false;
+      for (var row = 0; row < grid.rows; row++) {
+        for (var col = 0; col < grid.cols; col++) {
+          if (!grid.hasValueAt(row, col)) continue;
+          final x = grid.minX + col * cellW;
+          final y = grid.minY + row * cellH;
+          cellPaint.color =
+              signalColor(grid.valueAt(row, col)).withValues(alpha: opacity);
+          canvas.drawRect(
+            Rect.fromPoints(toCanvas(x, y + cellH), toCanvas(x + cellW, y)),
+            cellPaint,
+          );
+        }
       }
     }
 
-    // ── Dead zone highlights (RSSI < -80 dBm) ──
+    // ── Dead zones ──
     if (showDeadZones) {
-      final deadPaint = Paint()
-        ..color = const Color(0xFFFF5252).withValues(alpha: 0.15)
-        ..style = PaintingStyle.fill;
-      final deadBorder = Paint()
-        ..color = const Color(0xFFFF5252).withValues(alpha: 0.4)
+      final fill = Paint()..color = signalWeak.withValues(alpha: 0.15);
+      final border = Paint()
+        ..color = signalWeak.withValues(alpha: 0.4)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5;
-
-      for (final p in points) {
-        if (p.rssi < -80) {
-          final c = toCanvas(p.x, p.y);
-          // Pulsing dead-zone circle
-          canvas.drawCircle(c, 12, deadPaint);
-          canvas.drawCircle(c, 12, deadBorder);
-        }
+      for (final p in points.where(isDeadZone)) {
+        final c = toCanvas(p.x, p.y);
+        canvas.drawCircle(c, 12, fill);
+        canvas.drawCircle(c, 12, border);
       }
     }
 
@@ -124,32 +97,25 @@ class HeatmapPainter extends CustomPainter {
       }
     }
 
-    // ── Draw path lines ──
-    if (showPath && points.length > 1) {
-      final pathPaint = Paint()
-        ..color = const Color(0xFF1A1A2E).withValues(alpha: 0.35)
-        ..strokeWidth = 2.5
-        ..strokeCap = StrokeCap.round;
-
+    // ── Path ──
+    if (showPath) {
       for (var i = 1; i < points.length; i++) {
-        final p1 = toCanvas(points[i - 1].x, points[i - 1].y);
-        final p2 = toCanvas(points[i].x, points[i].y);
-        canvas.drawLine(p1, p2, pathPaint);
+        canvas.drawLine(
+          toCanvas(points[i - 1].x, points[i - 1].y),
+          toCanvas(points[i].x, points[i].y),
+          Paint()
+            ..color = colorPath
+                ? pointColor(points[i])
+                : const Color(0xFF1A1A2E).withValues(alpha: 0.35)
+            ..strokeWidth = colorPath ? 4 : 2.5
+            ..strokeCap = StrokeCap.round,
+        );
       }
     }
 
-    // ── Draw measurement dots ──
-    if (showDots) {
-      final dotBorder = Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5;
-
-      for (final p in points) {
-        final c = toCanvas(p.x, p.y);
-        canvas.drawCircle(c, 4, Paint()..color = _rssiColor(p.rssi));
-        canvas.drawCircle(c, 4, dotBorder);
-      }
+    // ── Readings ──
+    for (final p in points) {
+      drawReading(canvas, toCanvas(p.x, p.y), p);
     }
 
     // ── Start marker ──
@@ -181,6 +147,7 @@ class HeatmapPainter extends CustomPainter {
       text: TextSpan(
         text: text,
         style: const TextStyle(
+          fontFamily: appFontFamily,
           fontSize: 11,
           fontWeight: FontWeight.w600,
           color: Color(0xFF1A1A2E),
@@ -216,27 +183,6 @@ class HeatmapPainter extends CustomPainter {
     );
   }
 
-  Color _rssiColor(int rssi) {
-    final clamped = rssi.clamp(-90, -30);
-    final t = (clamped - (-90)) / (-30 - (-90));
-
-    if (t < 0.5) {
-      final tt = t / 0.5;
-      return Color.lerp(
-        const Color(0xFFFF5252),
-        const Color(0xFFFF9100),
-        tt,
-      )!;
-    } else {
-      final tt = (t - 0.5) / 0.5;
-      return Color.lerp(
-        const Color(0xFFFF9100),
-        const Color(0xFF00C853),
-        tt,
-      )!;
-    }
-  }
-
   @override
   bool shouldRepaint(HeatmapPainter old) => true;
 }
@@ -257,51 +203,27 @@ class CanvasTransform {
   Offset toCanvas(double x, double y) =>
       Offset(x * scale + offX, -y * scale + offY);
 
-  /// Compute transform from world bounds to fit within [size].
-  /// Uses the same padding/scaling logic as HeatmapPainter.
-  static CanvasTransform? compute({
-    required List<HeatmapPoint> points,
-    IdwGrid? grid,
-    required Size size,
-  }) {
-    if (points.isEmpty && grid == null) return null;
+  Offset toWorld(Offset canvas) =>
+      Offset((canvas.dx - offX) / scale, -(canvas.dy - offY) / scale);
 
-    double minX, maxX, minY, maxY;
-    if (grid != null) {
-      minX = grid.minX;
-      maxX = grid.maxX;
-      minY = grid.minY;
-      maxY = grid.maxY;
-    } else {
-      minX = points.first.x;
-      maxX = points.first.x;
-      minY = points.first.y;
-      maxY = points.first.y;
-      for (final p in points) {
-        minX = math.min(minX, p.x);
-        maxX = math.max(maxX, p.x);
-        minY = math.min(minY, p.y);
-        maxY = math.max(maxY, p.y);
-      }
-    }
+  /// Free space around the squares, in meters.
+  static const _padding = 0.5;
 
-    const padding = 2.0;
-    minX -= padding;
-    maxX += padding;
-    minY -= padding;
-    maxY += padding;
+  /// Fit the whole survey into [size]. Null when there is nothing to show.
+  static CanvasTransform? compute({required IdwGrid grid, required Size size}) {
+    if (grid.isEmpty || size.isEmpty) return null;
 
-    final rangeX = maxX - minX;
-    final rangeY = maxY - minY;
-    if (rangeX <= 0 && rangeY <= 0) return null;
+    final minX = grid.minX - _padding;
+    final maxY = grid.maxY + _padding;
+    final rangeX = grid.maxX + _padding - minX;
+    final rangeY = maxY - (grid.minY - _padding);
+    final scale = math.min(size.width / rangeX, size.height / rangeY);
 
-    final scaleX = rangeX > 0 ? size.width / rangeX : double.infinity;
-    final scaleY = rangeY > 0 ? size.height / rangeY : double.infinity;
-    final scale = math.min(scaleX, scaleY);
-    final offX = (size.width - rangeX * scale) / 2 - minX * scale;
-    final offY = (size.height - rangeY * scale) / 2 + maxY * scale;
-
-    return CanvasTransform(scale: scale, offX: offX, offY: offY);
+    return CanvasTransform(
+      scale: scale,
+      offX: (size.width - rangeX * scale) / 2 - minX * scale,
+      offY: (size.height - rangeY * scale) / 2 + maxY * scale,
+    );
   }
 }
 
@@ -315,8 +237,7 @@ class CanvasTransform {
 class WallEditOverlayPainter extends CustomPainter {
   final List<WallSegment> walls;
   final List<RoomLabel> labels;
-  final List<HeatmapPoint> points;
-  final IdwGrid? grid;
+  final IdwGrid grid;
 
   // ── Wall state ──
   final Offset? dragStart;
@@ -338,8 +259,7 @@ class WallEditOverlayPainter extends CustomPainter {
   WallEditOverlayPainter({
     required this.walls,
     this.labels = const [],
-    required this.points,
-    this.grid,
+    required this.grid,
     this.dragStart,
     this.dragCurrent,
     this.isDragging = false,
@@ -356,11 +276,7 @@ class WallEditOverlayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final transform = CanvasTransform.compute(
-      points: points,
-      grid: grid,
-      size: size,
-    );
+    final transform = CanvasTransform.compute(grid: grid, size: size);
     if (transform == null) return;
 
     // 1. Selected wall highlight (red)
@@ -514,6 +430,7 @@ class WallEditOverlayPainter extends CustomPainter {
       text: TextSpan(
         text: text,
         style: const TextStyle(
+          fontFamily: appFontFamily,
           fontSize: 11,
           fontWeight: FontWeight.w600,
           color: Color(0xFF1A1A2E),

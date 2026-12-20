@@ -1,128 +1,106 @@
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart';
 
-/// Complementary filter fusing gyroscope and compass for heading estimation.
+/// Combines the gyroscope and the compass into one walking direction.
 ///
-/// The gyroscope provides accurate short-term angular changes but drifts
-/// over time. The compass provides an absolute heading reference but is
-/// noisy in the short term (magnetometer jitter, local interference).
+/// The gyroscope follows turns quickly but slowly wanders off. The compass
+/// knows where north is but jumps around indoors. So turns come from the
+/// gyroscope, and every compass reading pulls the result a little towards
+/// itself:
 ///
-/// The complementary filter blends both:
-///   heading = alpha × (heading + gyro_delta) + (1-alpha) × compass
+///   on a gyroscope reading:  heading += turning speed * time
+///   on a compass reading:    heading += (1 - alpha) * (compass - heading)
 ///
-/// With alpha close to 1 (default 0.97), the gyro dominates short-term
-/// updates while compass gradually corrects long-term drift.
+/// The compass plugin delivers at most about 31 readings per second, so with
+/// alpha 0.97 the heading closes two thirds of a gap to the compass in about
+/// one second.
+///
+/// Without a compass the heading starts at 0, so "up" on the map is the
+/// direction the phone pointed in at the start instead of north.
 class HeadingFilter {
-  /// Blend factor: how much to trust gyro (0.97) vs compass (0.03) per update.
+  /// Share of the old heading that is kept on every compass reading.
   final double alpha;
 
-  static const _significantTurnDeg = 15.0;
+  /// Gyroscope readings further apart than this are not used.
+  static const _maxGyroGapSec = 0.5;
 
   double _headingRad = 0;
+
+  /// Added to every compass reading. Not zero only when the compass came in
+  /// after the walk had already begun without it.
+  double _compassOffsetRad = 0;
   int _lastGyroTimestampUs = 0;
-  bool _initialized = false;
-  double _prevHeadingDeg = 0;
+  bool _hasCompassReference = false;
+  bool _alignToNextCompass = false;
+  bool _hasWalked = false;
 
   HeadingFilter({this.alpha = 0.97});
 
-  /// Current fused heading in radians [0, 2π).
+  /// Current heading in radians, from 0 to 2 pi, clockwise.
   double get headingRad => _headingRad;
 
-  /// Current fused heading in degrees [0, 360).
+  /// Current heading in degrees, from 0 to 360, clockwise.
   double get headingDeg => _headingRad * 180 / math.pi;
 
-  /// Whether the filter has received its first compass reading.
-  bool get isInitialized => _initialized;
+  /// Whether a compass reading has been used yet.
+  bool get hasCompassReference => _hasCompassReference;
 
-  /// Feed a new compass reading.
+  /// Tell the filter that a step was taken with the current heading.
   ///
-  /// On the first call, initializes the heading directly. On subsequent
-  /// calls, applies a low-pass correction toward the compass heading.
-  void updateCompass(double headingRad) {
-    if (!_initialized) {
-      _headingRad = headingRad;
-      _normalizeHeading();
-      _initialized = true;
-      _prevHeadingDeg = headingDeg;
-      debugPrint('[HEATMAP:HEAD] Initialized: ${headingDeg.toStringAsFixed(0)}deg');
+  /// From then on the map has a fixed orientation. A compass that only starts
+  /// now must not turn the rest of the walk against the part already drawn.
+  void markStep() => _hasWalked = true;
+
+  /// Use the next compass reading as it is. Call after a break in which turns
+  /// may have been missed.
+  void alignToNextCompass() => _alignToNextCompass = true;
+
+  void updateCompass(double compassRad) {
+    if (!_hasCompassReference) {
+      _hasCompassReference = true;
+      _alignToNextCompass = false;
+      if (_hasWalked) {
+        _compassOffsetRad = _shortestTurn(_headingRad, compassRad);
+      } else {
+        _headingRad = _normalize(compassRad);
+      }
       return;
     }
 
-    // Compass contribution: small correction toward true heading.
-    // Uses circular difference to handle 0/2π wraparound.
-    final diff = _circularDiff(headingRad, _headingRad);
-    _headingRad += (1 - alpha) * diff;
-    _normalizeHeading();
-
-    final currentDeg = headingDeg;
-    var turnDelta = currentDeg - _prevHeadingDeg;
-    if (turnDelta > 180) turnDelta -= 360;
-    if (turnDelta < -180) turnDelta += 360;
-    if (turnDelta.abs() >= _significantTurnDeg) {
-      debugPrint(
-          '[HEATMAP:HEAD] Turn: ${_prevHeadingDeg.toStringAsFixed(0)}deg -> '
-          '${currentDeg.toStringAsFixed(0)}deg (compass)');
-      _prevHeadingDeg = currentDeg;
+    final target = compassRad + _compassOffsetRad;
+    if (_alignToNextCompass) {
+      _alignToNextCompass = false;
+      _headingRad = _normalize(target);
+      return;
     }
+    final gap = _shortestTurn(target, _headingRad);
+    _headingRad = _normalize(_headingRad + (1 - alpha) * gap);
   }
 
-  /// Feed a new gyroscope event.
-  ///
-  /// [yawRadPerSec] is the rotation rate around the vertical axis in rad/s.
-  /// [timestampUs] is the event timestamp in microseconds.
+  /// [yawRadPerSec] is the turning speed seen from above, clockwise positive.
   void updateGyro(double yawRadPerSec, int timestampUs) {
-    if (!_initialized) return;
-
     if (_lastGyroTimestampUs > 0) {
       final dtSec = (timestampUs - _lastGyroTimestampUs) / 1e6;
-      // Sanity: skip if gap > 500ms (e.g. after pause/resume)
-      if (dtSec > 0 && dtSec < 0.5) {
-        // Gyro integration: heading += angular_velocity × dt
-        _headingRad += yawRadPerSec * dtSec;
-        _normalizeHeading();
-
-        final currentDeg = headingDeg;
-        var turnDelta = currentDeg - _prevHeadingDeg;
-        if (turnDelta > 180) turnDelta -= 360;
-        if (turnDelta < -180) turnDelta += 360;
-        if (turnDelta.abs() >= _significantTurnDeg) {
-          debugPrint(
-              '[HEATMAP:HEAD] Turn: ${_prevHeadingDeg.toStringAsFixed(0)}deg -> '
-              '${currentDeg.toStringAsFixed(0)}deg (gyro)');
-          _prevHeadingDeg = currentDeg;
-        }
+      if (dtSec > 0 && dtSec < _maxGyroGapSec) {
+        _headingRad = _normalize(_headingRad + yawRadPerSec * dtSec);
       }
     }
     _lastGyroTimestampUs = timestampUs;
   }
 
-  /// Signed shortest-arc difference from [b] to [a], in radians.
-  /// Result is in (-π, π].
-  double _circularDiff(double a, double b) {
-    var diff = a - b;
-    while (diff > math.pi) {
-      diff -= 2 * math.pi;
-    }
-    while (diff < -math.pi) {
-      diff += 2 * math.pi;
-    }
-    return diff;
-  }
-
-  void _normalizeHeading() {
-    while (_headingRad < 0) {
-      _headingRad += 2 * math.pi;
-    }
-    while (_headingRad >= 2 * math.pi) {
-      _headingRad -= 2 * math.pi;
-    }
-  }
-
-  /// Reset all state. Call when starting a new recording session.
   void reset() {
     _headingRad = 0;
+    _compassOffsetRad = 0;
     _lastGyroTimestampUs = 0;
-    _initialized = false;
-    _prevHeadingDeg = 0;
+    _hasCompassReference = false;
+    _alignToNextCompass = false;
+    _hasWalked = false;
   }
+
+  /// Signed shortest turn from [from] to [to], between -pi and pi.
+  static double _shortestTurn(double to, double from) {
+    final turn = (to - from) % (2 * math.pi);
+    return turn > math.pi ? turn - 2 * math.pi : turn;
+  }
+
+  static double _normalize(double rad) => rad % (2 * math.pi);
 }

@@ -23,6 +23,7 @@ _$WifiInfoImpl _$$WifiInfoImplFromJson(Map<String, dynamic> json) =>
       maxRxLinkSpeed: (json['maxRxLinkSpeed'] as num?)?.toDouble(),
       wifiStandard: json['wifiStandard'] as String?,
       ipAddress: json['ipAddress'] as String?,
+      hasInternet: json['hasInternet'] as bool? ?? true,
     );
 
 Map<String, dynamic> _$$WifiInfoImplToJson(_$WifiInfoImpl instance) =>
@@ -42,4 +43,5 @@ Map<String, dynamic> _$$WifiInfoImplToJson(_$WifiInfoImpl instance) =>
       'maxRxLinkSpeed': instance.maxRxLinkSpeed,
       'wifiStandard': instance.wifiStandard,
       'ipAddress': instance.ipAddress,
+      'hasInternet': instance.hasInternet,
     };

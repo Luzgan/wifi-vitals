@@ -42,6 +42,17 @@ double _heightToStepLength(double heightCm) {
   return heightCm * _stepLengthFactor / 100;
 }
 
+/// Step length in meters from the typed distance of 10 steps.
+///
+/// Accepts a comma or a point. Null when it is not a distance that 10 walking
+/// steps can cover.
+@visibleForTesting
+double? parseStepLength(String text) {
+  final distance = double.tryParse(text.trim().replaceAll(',', '.'));
+  if (distance == null || distance < 3 || distance > 10) return null;
+  return distance / 10;
+}
+
 /// Show a bottom sheet for step length calibration via height slider.
 Future<double?> showStepCalibrationSheet(BuildContext context) {
   return showModalBottomSheet<double>(
@@ -66,6 +77,7 @@ class _CalibrationSheetState extends State<_CalibrationSheet> {
 
   // Advanced mode
   final _distanceController = TextEditingController();
+  String? _distanceError;
   bool _savingAdvanced = false;
 
   @override
@@ -340,10 +352,15 @@ class _CalibrationSheetState extends State<_CalibrationSheet> {
         const SizedBox(height: 16),
         TextField(
           controller: _distanceController,
+          onChanged: (_) {
+            if (_distanceError != null) setState(() => _distanceError = null);
+          },
           keyboardType:
               const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(
             hintText: 'Distance walked (meters)',
+            errorText: _distanceError,
+            errorMaxLines: 2,
             hintStyle: TextStyle(
               color: const Color(0xFF1A1A2E).withValues(alpha: 0.25),
             ),
@@ -430,18 +447,15 @@ class _CalibrationSheetState extends State<_CalibrationSheet> {
   }
 
   Future<void> _onSaveAdvanced() async {
-    final text = _distanceController.text.trim();
-    final distance = double.tryParse(text);
-    if (distance == null || distance <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid distance in meters')),
-      );
+    final stepLength = parseStepLength(_distanceController.text);
+    if (stepLength == null) {
+      setState(() => _distanceError =
+          'Enter the distance for 10 steps, between 3 and 10 meters');
       return;
     }
 
     setState(() => _savingAdvanced = true);
 
-    final stepLength = distance / 10;
     await setStepLength(stepLength);
 
     if (mounted) Navigator.pop(context, stepLength);

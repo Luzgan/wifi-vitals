@@ -9,26 +9,30 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 class WifiInfoHandler(private val context: Context) : MethodChannel.MethodCallHandler {
+    private companion object {
+        /** Android reports this value when there is no signal reading. */
+        const val NO_SIGNAL_RSSI = -127
+    }
+
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "getWifiInfo" -> {
                 val wifiManager = context.applicationContext
                     .getSystemService(Context.WIFI_SERVICE) as WifiManager
 
-                // Check if WiFi transport is active via ConnectivityManager
-                // (more reliable than networkId which is -1 on Android 12+)
+                // The WiFi connection is looked up among all networks, not only
+                // the one in use. When WiFi has no internet, Android sends the
+                // traffic over mobile data but stays connected to the WiFi.
                 val cm = context.applicationContext
                     .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-                val activeNetwork = cm.activeNetwork
-                val caps = if (activeNetwork != null) cm.getNetworkCapabilities(activeNetwork) else null
-                val hasWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                val wifi = findWifi(cm)
+                val info = wifiManager.connectionInfo
 
-                if (!wifiManager.isWifiEnabled || !hasWifi) {
+                if (!wifiManager.isWifiEnabled || wifi == null || info.rssi <= NO_SIGNAL_RSSI) {
                     result.success(null)
                     return
                 }
-
-                val info = wifiManager.connectionInfo
+                val hasInternet = wifi.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 
                 val rawSsid = info.ssid?.removeSurrounding("\"")
                 // Use SSID if available; "<unknown ssid>" means permissions issue,
@@ -69,6 +73,7 @@ class WifiInfoHandler(private val context: Context) : MethodChannel.MethodCallHa
                     "channel" to frequencyToChannel(info.frequency),
                     "ipAddress" to ipAddress,
                     "security" to security,
+                    "hasInternet" to hasInternet,
                 )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     map["txLinkSpeed"] = info.txLinkSpeedMbps.toDouble()
@@ -101,6 +106,16 @@ class WifiInfoHandler(private val context: Context) : MethodChannel.MethodCallHa
             }
             else -> result.notImplemented()
         }
+    }
+
+    private fun findWifi(cm: ConnectivityManager): NetworkCapabilities? {
+        @Suppress("DEPRECATION")
+        return cm.allNetworks
+            .mapNotNull { cm.getNetworkCapabilities(it) }
+            .firstOrNull {
+                it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            }
     }
 
     private fun wifiStandardToString(standard: Int): String {

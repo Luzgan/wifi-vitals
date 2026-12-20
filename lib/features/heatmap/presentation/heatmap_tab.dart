@@ -189,7 +189,7 @@ class _SessionCard extends StatelessWidget {
       onTap: onTap,
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(14),
@@ -233,11 +233,12 @@ class _SessionCard extends StatelessWidget {
                 ],
               ),
             ),
-            GestureDetector(
-              onTap: onDelete,
-              child: Icon(Icons.delete_outline_rounded,
-                  size: 18,
-                  color: const Color(0xFF1A1A2E).withValues(alpha: 0.25)),
+            IconButton(
+              onPressed: onDelete,
+              tooltip: 'Delete survey',
+              icon: Icon(Icons.delete_outline_rounded,
+                  size: 20,
+                  color: const Color(0xFF1A1A2E).withValues(alpha: 0.4)),
             ),
           ],
         ),

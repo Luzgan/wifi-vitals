@@ -21,6 +21,9 @@ abstract class WifiInfo with _$WifiInfo {
     double? maxRxLinkSpeed,
     String? wifiStandard,
     String? ipAddress,
+
+    /// False when the WiFi is connected but Android found no internet on it.
+    @Default(true) bool hasInternet,
   }) = _WifiInfo;
 
   factory WifiInfo.fromJson(Map<String, dynamic> json) =>

@@ -2,61 +2,63 @@ import 'dart:math' as math;
 
 import '../models/heatmap_point.dart';
 
-/// Drift correction utilities for dead-reckoning heatmap paths.
+/// Closes the path when the walk ended where it began.
+///
+/// This is the only correction of positions in the app. It runs once, after
+/// the survey, and only when the user says they are back at the start.
 class DriftCorrectionService {
-  /// Maximum distance (meters) from origin to consider the user
-  /// "back at start" and offer loop closure.
-  static const loopClosureThreshold = 2.5;
+  const DriftCorrectionService._();
 
-  /// Check if the final position is close enough to the origin (0,0)
-  /// to offer loop closure.
-  static bool isNearStart(double endX, double endY) {
-    final dist = math.sqrt(endX * endX + endY * endY);
-    return dist <= loopClosureThreshold;
-  }
+  /// The question is asked up to this distance from the start.
+  static const minThreshold = 2.5;
 
-  /// Distance from end position to origin.
-  static double distanceToStart(double endX, double endY) {
-    return math.sqrt(endX * endX + endY * endY);
-  }
+  /// On long walks the gap is larger, so the limit grows with the distance.
+  static const thresholdPerMeterWalked = 0.05;
 
-  /// Apply linear loop closure correction to a list of points.
+  /// A smaller gap than this is not worth a question.
+  static const minGap = 0.3;
+
+  static double threshold(double walked) =>
+      math.max(minThreshold, thresholdPerMeterWalked * walked);
+
+  static bool isNearStart(double x, double y, {required double walked}) =>
+      distanceToStart(x, y) <= threshold(walked);
+
+  /// Whether to ask if the walk ended on the same spot.
+  static bool canClose(double x, double y, {required double walked}) =>
+      distanceToStart(x, y) >= minGap && isNearStart(x, y, walked: walked);
+
+  static double distanceToStart(double x, double y) => math.sqrt(x * x + y * y);
+
+  /// Shift [points] so that the end of the walk lands on the start (0, 0).
   ///
-  /// Assumes the user started at (0,0) and should have ended at (0,0).
-  /// Distributes the positional error linearly across all points:
-  ///   corrected[i] = original[i] - (error * i / N)
-  ///
-  /// Returns a new list with corrected x,y values. The original list
-  /// is not modified.
-  static List<HeatmapPoint> applyLoopClosure(List<HeatmapPoint> points) {
-    if (points.length < 2) return points;
+  /// The gap is spread by distance walked: a point halfway along the walk
+  /// moves by half the gap, the start does not move, the end moves by all of
+  /// it. [endX] and [endY] are the position when the survey was stopped.
+  static List<HeatmapPoint> applyLoopClosure(
+    List<HeatmapPoint> points, {
+    required double endX,
+    required double endY,
+  }) {
+    final walked = <double>[];
+    var total = 0.0;
+    var lastX = 0.0;
+    var lastY = 0.0;
+    for (final p in points) {
+      total += distanceToStart(p.x - lastX, p.y - lastY);
+      walked.add(total);
+      lastX = p.x;
+      lastY = p.y;
+    }
+    total += distanceToStart(endX - lastX, endY - lastY);
+    if (total == 0) return points;
 
-    // The drift is the final point's position (should be 0,0 if loop closed)
-    final last = points.last;
-    final errorX = last.x;
-    final errorY = last.y;
-
-    final n = points.length;
-
-    return List.generate(n, (i) {
-      final p = points[i];
-      // Linear interpolation: point 0 gets 0 correction, point N-1 gets full
-      final fraction = i / (n - 1);
-      return HeatmapPoint(
-        id: p.id,
-        sessionId: p.sessionId,
-        x: p.x - errorX * fraction,
-        y: p.y - errorY * fraction,
-        floor: p.floor,
-        rssi: p.rssi,
-        ssid: p.ssid,
-        bssid: p.bssid,
-        frequency: p.frequency,
-        latency: p.latency,
-        packetLoss: p.packetLoss,
-        jitter: p.jitter,
-        timestamp: p.timestamp,
-      );
-    });
+    return [
+      for (var i = 0; i < points.length; i++)
+        points[i].copyWith(
+          x: points[i].x - endX * walked[i] / total,
+          y: points[i].y - endY * walked[i] / total,
+        ),
+    ];
   }
 }

@@ -4,6 +4,7 @@ import '../../../core/platform/platform_capabilities.dart';
 import '../data/services/drift_correction_service.dart';
 import '../providers/heatmap_providers.dart';
 import 'widgets/path_painter.dart';
+import 'widgets/signal_color.dart';
 
 class RecordingScreen extends ConsumerStatefulWidget {
   const RecordingScreen({super.key});
@@ -12,18 +13,55 @@ class RecordingScreen extends ConsumerStatefulWidget {
   ConsumerState<RecordingScreen> createState() => _RecordingScreenState();
 }
 
-class _RecordingScreenState extends ConsumerState<RecordingScreen> {
+class _RecordingScreenState extends ConsumerState<RecordingScreen>
+    with WidgetsBindingObserver {
+  /// The hint on how to walk is shown for this many steps.
+  static const _hintSteps = 5;
+
+  /// True while the survey is being closed, so a second tap does nothing.
+  bool _closing = false;
+
+  HeatmapRecordingNotifier get _notifier =>
+      ref.read(heatmapRecordingProvider.notifier);
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Start recording when screen opens
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(heatmapRecordingProvider.notifier).startRecording();
+      if (mounted) _notifier.startRecording();
     });
   }
 
   @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Android gives no sensor readings to a hidden app, so steps would be
+    // missing. The survey waits until the user taps Resume.
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _notifier.pauseRecording();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onLeave();
+      },
+      child: _buildScreen(context),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context) {
     final state = ref.watch(heatmapRecordingProvider);
     final isRecording = state.phase == RecordingPhase.recording;
     final isPaused = state.phase == RecordingPhase.paused;
@@ -31,7 +69,17 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     // Distance to start indicator
     final distToStart =
         DriftCorrectionService.distanceToStart(state.x, state.y);
-    final nearStart = DriftCorrectionService.isNearStart(state.x, state.y);
+    final nearStart = DriftCorrectionService.isNearStart(
+      state.x,
+      state.y,
+      walked: state.distanceWalked,
+    );
+    final lastReading = state.points.lastOrNull;
+    final hint = isPaused
+        ? 'Paused. Go on from this spot.'
+        : state.stepCount < _hintSteps
+            ? 'Hold the phone flat, pointing where you walk. Walk slowly.'
+            : null;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F7),
@@ -41,18 +89,21 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
             // ── Top stats bar ──
             Container(
               color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
               child: Column(
                 children: [
                   Row(
                     children: [
-                      // Back button
+                      // Close button
                       GestureDetector(
-                        onTap: () => _onStop(context),
-                        child: const Icon(Icons.close_rounded,
-                            color: Color(0xFF1A1A2E)),
+                        onTap: _onLeave,
+                        behavior: HitTestBehavior.opaque,
+                        child: const Padding(
+                          padding: EdgeInsets.fromLTRB(12, 12, 12, 12),
+                          child: Icon(Icons.close_rounded,
+                              color: Color(0xFF1A1A2E)),
+                        ),
                       ),
-                      const SizedBox(width: 12),
                       Expanded(
                         child: Text(
                           state.session?.name ?? 'Recording',
@@ -76,9 +127,9 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                       if (isPaused)
                         const Icon(Icons.pause_rounded,
                             size: 16, color: Color(0xFFFF9100)),
+                      const SizedBox(width: 12),
                     ],
                   ),
-                  const SizedBox(height: 12),
                   // Stats row
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -97,12 +148,14 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                       ),
                       _StatChip(
                         label: 'RSSI',
-                        value: state.currentRssi != null
-                            ? '${state.currentRssiEstimated ? "~" : ""}${state.currentRssi} dBm'
-                            : '--',
-                        valueColor: state.currentRssi != null
-                            ? _rssiColor(state.currentRssi!)
-                            : null,
+                        value: lastReading == null
+                            ? '--'
+                            : lastReading.connected
+                                ? '${lastReading.rssi} dBm'
+                                : 'No WiFi',
+                        valueColor: lastReading == null
+                            ? null
+                            : pointColor(lastReading),
                       ),
                     ],
                   ),
@@ -123,16 +176,27 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
-                  child: CustomPaint(
-                    painter: PathPainter(
-                      points: state.points,
-                      currentX: state.x,
-                      currentY: state.y,
-                      headingDeg: state.headingDeg,
-                      showCurrentPosition: isRecording || isPaused,
-                      confidenceRadius: state.confidenceRadius,
-                    ),
-                    size: Size.infinite,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      CustomPaint(
+                        painter: PathPainter(
+                          points: state.points,
+                          currentX: state.x,
+                          currentY: state.y,
+                          headingDeg: state.headingDeg,
+                          showCurrentPosition: isRecording || isPaused,
+                          accuracyRadius: state.accuracyRadius,
+                        ),
+                      ),
+                      if (hint != null)
+                        Positioned(
+                          left: 12,
+                          right: 12,
+                          bottom: 12,
+                          child: _Hint(hint),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -151,9 +215,9 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                       context,
                       'Accelerometer',
                       state.hasAccelerometer,
-                      'Detects your steps as you walk. '
-                          'Essential for position tracking — without it, '
-                          'the heatmap cannot record your movement.',
+                      'Counts your steps. Without it the app cannot tell '
+                          'that you move, so every reading lands on the same '
+                          'spot.',
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -164,9 +228,14 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                       context,
                       'Gyroscope',
                       state.hasGyroscope,
-                      'Provides smooth, responsive heading changes. '
-                          'Without it, heading relies on the compass alone, '
-                          'which is noisier and may cause zigzag paths.',
+                      state.hasCompass
+                          ? 'Follows your turns. Without it the direction '
+                              'comes from the compass alone, which is less '
+                              'steady, so the path may zigzag.'
+                          : 'Follows your turns. This phone has neither a '
+                              'gyroscope nor a compass, so the app cannot '
+                              'tell which way you walk and the map will be '
+                              'wrong.',
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -177,9 +246,15 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                       context,
                       'Compass',
                       state.hasCompass,
-                      'Provides absolute heading direction (north reference). '
-                          'Without it, heading comes from the gyroscope only '
-                          'and may drift over time.',
+                      state.hasGyroscope
+                          ? 'Shows where north is. Without it the direction '
+                              'comes from the gyroscope alone. Up on the map '
+                              'is the way you faced at the start, and the '
+                              'path slowly turns on long walks.'
+                          : 'Shows where north is. This phone has neither a '
+                              'compass nor a gyroscope, so the app cannot '
+                              'tell which way you walk and the map will be '
+                              'wrong.',
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -191,9 +266,8 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                         context,
                         'Barometer',
                         state.hasBarometer,
-                        'Detects floor changes via air pressure. '
-                            'Without it, all measurements are recorded '
-                            'on floor 0 — multi-floor mapping is unavailable.',
+                        'Notices when you change floors. Without it every '
+                            'reading is stored on one floor.',
                       ),
                     ),
                 ],
@@ -265,14 +339,14 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                     const SizedBox(width: 16),
                     Icon(Icons.gps_fixed_rounded,
                         size: 16,
-                        color: _confidenceColor(state.confidenceRadius)),
+                        color: _accuracyColor(state.accuracyRadius)),
                     const SizedBox(width: 4),
                     Text(
-                      '±${state.confidenceRadius.toStringAsFixed(1)}m',
+                      '±${state.accuracyRadius.toStringAsFixed(1)}m',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: _confidenceColor(state.confidenceRadius),
+                        color: _accuracyColor(state.accuracyRadius),
                       ),
                     ),
                   ],
@@ -291,13 +365,9 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                     child: GestureDetector(
                       onTap: () {
                         if (isRecording) {
-                          ref
-                              .read(heatmapRecordingProvider.notifier)
-                              .pauseRecording();
+                          _notifier.pauseRecording();
                         } else if (isPaused) {
-                          ref
-                              .read(heatmapRecordingProvider.notifier)
-                              .resumeRecording();
+                          _notifier.resumeRecording();
                         }
                       },
                       child: Container(
@@ -327,7 +397,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                   // Stop
                   Expanded(
                     child: GestureDetector(
-                      onTap: () => _onStop(context),
+                      onTap: _onSave,
                       child: Container(
                         height: 52,
                         decoration: BoxDecoration(
@@ -358,60 +428,101 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     );
   }
 
-  Future<void> _onStop(BuildContext context) async {
-    final notifier = ref.read(heatmapRecordingProvider.notifier);
-    final result = notifier.stopRecording();
+  /// The back button, the back gesture and the cross.
+  Future<void> _onLeave() async {
+    if (_closing) return;
+    if (ref.read(heatmapRecordingProvider).points.isEmpty) {
+      return _onDiscard();
+    }
+    final choice = await showDialog<_LeaveChoice>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Leave this survey?'),
+        content: const Text('Save the readings so far, or delete them.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _LeaveChoice.discard),
+            child: const Text('Delete',
+                style: TextStyle(color: Color(0xFFFF5252))),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Keep recording'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _LeaveChoice.save),
+            child: const Text('Save',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case _LeaveChoice.save:
+        await _onSave();
+      case _LeaveChoice.discard:
+        await _onDiscard();
+      case null:
+        break;
+    }
+  }
 
-    if (result.canLoopClose && context.mounted) {
-      final apply = await showDialog<bool>(
+  Future<void> _onDiscard() async {
+    if (_closing) return;
+    _closing = true;
+    await _notifier.discard();
+    _leave();
+  }
+
+  Future<void> _onSave() async {
+    if (_closing) return;
+    _closing = true;
+    final result = await _notifier.stopRecording();
+
+    if (result.canLoopClose && mounted) {
+      final backAtStart = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Loop Closure'),
+          title: const Text('Are you back where you started?'),
           content: Text(
-            'You ended ${result.distanceToStart.toStringAsFixed(1)}m '
-            'from your starting point.\n\n'
-            'Apply drift correction? This straightens the path by '
-            'distributing the position error evenly across all points.',
+            'On the map you are '
+            '${result.distanceToStart.toStringAsFixed(1)} m away from the '
+            'start. If you really stand on the same spot, the path can be '
+            'shifted so that both ends meet.',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Skip'),
+              child: const Text('No, leave it'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Apply',
+              child: const Text('Yes, same spot',
                   style: TextStyle(fontWeight: FontWeight.w700)),
             ),
           ],
         ),
       );
-
-      if (apply == true) {
-        await notifier.applyLoopClosure();
-      } else {
-        notifier.finalize();
+      if (backAtStart == true) {
+        await _notifier.applyLoopClosure();
+        return _leave();
       }
-    } else {
-      notifier.finalize();
     }
+    await _notifier.finalize();
+    _leave();
+  }
 
-    // Refresh session list
+  void _leave() {
+    if (!mounted) return;
     ref.read(heatmapSessionsProvider.notifier).load();
-
-    if (context.mounted) Navigator.of(context).pop();
+    Navigator.of(context).pop();
   }
 
   String _formatDuration(Duration d) {
     final m = d.inMinutes;
     final s = d.inSeconds % 60;
     return '$m:${s.toString().padLeft(2, '0')}';
-  }
-
-  Color _rssiColor(int rssi) {
-    if (rssi >= -50) return const Color(0xFF00C853);
-    if (rssi >= -65) return const Color(0xFFFF9100);
-    return const Color(0xFFFF5252);
   }
 
   void _showSensorInfo(
@@ -456,10 +567,39 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
   }
 
   /// Green < 2m, orange 2-5m, red > 5m.
-  Color _confidenceColor(double radius) {
+  Color _accuracyColor(double radius) {
     if (radius < 2) return const Color(0xFF00C853);
     if (radius < 5) return const Color(0xFFFF9100);
     return const Color(0xFFFF5252);
+  }
+}
+
+enum _LeaveChoice { save, discard }
+
+/// A short instruction at the bottom of the map.
+class _Hint extends StatelessWidget {
+  final String text;
+  const _Hint(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE5F5FF),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF1A1A2E),
+          height: 1.4,
+        ),
+      ),
+    );
   }
 }
 
