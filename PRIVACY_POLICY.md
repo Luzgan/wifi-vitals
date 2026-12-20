@@ -1,91 +1,82 @@
 # Privacy Policy
 
 **WiFi Vitals**
-**Effective Date: March 9, 2026**
+**Effective Date: December 20, 2026**
 
 ## Introduction
 
-WiFi Vitals ("the App") is a mobile application for Android and iOS that measures and visualizes WiFi signal quality. This Privacy Policy explains what data the App accesses, how it is used, and how it is stored.
+WiFi Vitals ("the App") is a mobile application for Android and iOS that measures and visualizes WiFi signal quality. This Privacy Policy explains what data the App uses, where it is stored and which services the App contacts.
 
-## Data Collection and Usage
+## Data the App Uses
 
 ### WiFi and Network Data
 
-The App collects the following WiFi and network information solely for the purpose of measuring and displaying signal quality:
+The App reads the following to show and map the quality of your connection:
 
 - WiFi network name (SSID) and access point identifier (BSSID)
 - Signal strength (RSSI)
-- Frequency, channel, band, and link speed (Android only)
-- IP address
-- Latency, jitter, and packet loss measurements
-- DNS resolution timing (for google.com, cloudflare.com, amazon.com, and facebook.com)
-
-This data is used exclusively to provide real-time WiFi quality metrics and diagnostics within the App.
+- Frequency, channel, band, WiFi standard, security type and link speed (Android only)
+- Names, identifiers and channels of WiFi networks nearby, to count the ones that share your channel (Android only)
+- IP address of your phone in the local network
+- Latency, jitter and packet loss
+- The time DNS lookups take
 
 ### Sensor Data
 
-The App accesses the following device sensors for its heatmap indoor survey feature:
+While you record a heatmap survey, the App reads these sensors to estimate where you walk:
 
-- **Accelerometer** -- used for step detection during indoor mapping
-- **Barometer** -- used for floor-level detection in multi-story buildings
-- **Compass** -- used for heading and direction during dead-reckoning navigation
+- **Accelerometer**: counts your steps and tells how the phone is held
+- **Gyroscope**: follows your turns
+- **Compass**: gives the direction
 
-Sensor data is processed on-device in real time and is not stored beyond what is needed for heatmap recording sessions.
+Sensor readings are used on the phone at that moment and are not stored. A survey stores the estimated position, the signal strength, the network name, the access point identifier, the frequency and the time of each reading.
 
 ### Location Permission
 
-The App requests location permission for the following reasons:
+- **Android**: the operating system requires this permission before an app may read the WiFi network name and the networks nearby.
+- **iOS**: the operating system requires it to read the WiFi network details and the compass.
 
-- **Android**: Required by the operating system to access WiFi network information (SSID, BSSID, signal data).
-- **iOS**: Required to access WiFi network details via NEHotspotNetwork.
+The App does not use GPS and does not record your geographic location. Positions in a survey are counted in meters from the point where you started.
 
-The App does not use GPS location data for tracking purposes and does not record or store your geographic location.
+## Where Data Is Stored
 
-## Data Storage
+Surveys, walls, room labels and your step length are stored on your phone.
 
-All data collected by the App is stored locally on your device in a SQLite database. This includes heatmap sessions, measurement points, wall drawings, and room labels.
+If backups are switched on in your phone's settings, Android or iOS may include the App's data in the backup of your own Google or Apple account. The developer has no access to it.
 
-**No data is transmitted off your device unless you explicitly choose to export or share it** using the App's built-in export functionality (e.g., PNG heatmap export). When you do export data, it is shared only through the standard system share sheet, and you control the destination.
+When you share a survey as a picture, you choose where it goes.
 
-## Third-Party Services
+## Services the App Contacts
 
-The App does **not** use any of the following:
+To measure your connection, the App has to send something through it. No survey, network name or sensor reading is included.
 
-- Analytics or tracking services
-- Advertising networks
-- Cloud storage or remote databases
-- User account systems or authentication services
-- Crash reporting services
-- Any other third-party data collection services
+- **Google Public DNS (8.8.8.8)**, on Android: small ping messages about once per second while the App is on the screen. They measure latency, jitter and packet loss.
+- **Cloudflare (1.1.1.1)**, on iOS: short web requests for the same purpose.
+- **The DNS server of your network**: lookups of google.com, cloudflare.com and amazon.com when you open Diagnostics. They measure how fast names are resolved. The App does not connect to these websites.
 
-## Data Sharing
+As with any internet connection, these services see your public IP address. See the privacy policies of [Google Public DNS](https://developers.google.com/speed/public-dns/privacy) and [Cloudflare](https://www.cloudflare.com/privacypolicy/).
 
-The App does not share, sell, rent, or transmit your data to any third parties. There are no servers, APIs, or external services that receive data from the App.
+The links in the About screen open in your browser.
 
-## Data Retention
+## What the App Does Not Do
 
-All data remains on your device for as long as the App is installed. You can delete individual heatmap sessions within the App at any time. Uninstalling the App removes all associated data from your device.
+- No advertising
+- No analytics, tracking or crash reporting
+- No accounts
+- No servers of the developer, so the developer receives no data from the App
+
+## Deleting Data
+
+You can delete single surveys in the App. Clearing the App's data in the phone's settings or uninstalling the App removes everything stored on the phone.
 
 ## Children's Privacy
 
-The App does not knowingly collect any personal information from children under the age of 13. The App does not require any personal information to function.
-
-## Security
-
-All data is stored locally on your device and is protected by your device's built-in security features (device encryption, screen lock, etc.). Since no data leaves your device, there is no risk of data interception during transmission.
-
-## Your Rights
-
-Since all data is stored locally on your device, you have full control over it at all times. You can:
-
-- Delete individual heatmap sessions from within the App
-- Clear all App data through your device's system settings
-- Uninstall the App to remove all associated data
+The App does not ask for personal information and is not directed at children under the age of 13.
 
 ## Changes to This Policy
 
-If this Privacy Policy is updated, the revised version will be made available alongside the App with an updated effective date. Continued use of the App after changes constitutes acceptance of the revised policy.
+If this policy changes, the new version is published here with a new effective date.
 
 ## Contact
 
-If you have questions or concerns about this Privacy Policy, please contact the developer via the support email listed on the app's store page.
+If you have questions about this policy, please use the support email on the App's store page.

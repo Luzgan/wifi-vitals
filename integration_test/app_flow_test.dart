@@ -59,7 +59,6 @@ class FakeDnsService extends DnsService {
       DnsResult(hostname: 'google.com', resolutionTimeMs: 12),
       DnsResult(hostname: 'cloudflare.com', resolutionTimeMs: 8),
       DnsResult(hostname: 'amazon.com', resolutionTimeMs: 22),
-      DnsResult(hostname: 'facebook.com', resolutionTimeMs: 18),
     ];
   }
 }
@@ -198,7 +197,6 @@ void main() {
       expect(find.text('google'), findsOneWidget);
       expect(find.text('cloudflare'), findsOneWidget);
       expect(find.text('amazon'), findsOneWidget);
-      expect(find.text('facebook'), findsOneWidget);
       debugPrint('✓ Diagnostics: DNS resolution bars rendered');
     });
 

@@ -5,21 +5,24 @@ Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. P
 ## What the App Does
 
 - **Dashboard** — Live WiFi metrics (RSSI, latency, jitter, packet loss) with history charts and a signal quality hero widget
-- **Heatmap** — Dead-reckoning-based indoor WiFi survey: walk around with phone, collect measurement points every second, visualize as an interpolated heatmap with IDW. Supports multi-floor via barometer, wall drawing, room labels, loop-closure drift correction, and PNG export
+- **Heatmap** — Indoor WiFi survey: walk around, the app counts steps and stores signal + position once per second, then colors the area within 3 m of the readings. Wall drawing, room labels, PNG export. No automatic position correction: the only one is closing the path at the end, when the user says they are back at the start. Multi-floor exists in the code but is switched off (`PlatformCapabilities.enableMultiFloor`). How it works: `POSITION_TRACKING.md`, keep it in step with the code
 - **Diagnostics** — DNS resolution checks and network troubleshooting
 - **About** — App version, changelog
 
 ## Tech Stack
 
 - **Flutter 3.41+** / Dart 3.11+ — Android + iOS
-- **Riverpod** — State management (flutter_riverpod + riverpod_annotation)
+- **Riverpod 2** — State management (flutter_riverpod, no code generation)
 - **Freezed** — Immutable data models with code generation
 - **sqflite** — Local SQLite database for heatmap sessions/points/walls/labels
-- **sensors_plus** — Accelerometer (step detection) and barometer (floor detection)
+- **sensors_plus** — Accelerometer (steps, how the phone is held), gyroscope (turns)
 - **flutter_compass** — Compass heading for dead reckoning
-- **fl_chart** — Bar charts on dashboard
 - **dart_ping** — ICMP ping for latency/jitter (Android); HTTP latency fallback (iOS)
 - **Platform channels** — Native Kotlin/Swift for WiFi info (RSSI, SSID, BSSID, frequency)
+
+### CI
+- The Flutter version is fixed in `.github/workflows/ci.yml`. Raise it together with Gradle, the Android plugin and Kotlin
+- Every run keeps the debug APK (`debug-apk`) and pictures of the screens (`screens`) for 14 days
 
 ### iOS Platform Limitations
 - **WiFi RSSI**: Estimated from normalized 0-1 signal via `NEHotspotNetwork` (flagged as `rssiEstimated`)

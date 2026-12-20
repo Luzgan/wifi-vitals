@@ -13,6 +13,37 @@ class ChangelogEntry {
 /// Newest entry first.
 const changelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.1.0',
+    date: '2026-12-20',
+    changes: [
+      'Surveys: places without WiFi are recorded and marked',
+      'Surveys: colors end 3 m from the places where you walked',
+      'Surveys: the path stays straight when you pass an earlier spot',
+      'Surveys: Resume goes on from the place where you paused',
+      'Surveys: save or delete when you leave',
+      'Surveys: phones without a compass can record too',
+      'Surveys: shared pictures have a name, a scale and a legend',
+      'A WiFi without internet is shown as connected',
+      'Packet loss is counted over 100 pings',
+      'Correct names for WPA3 networks and WiFi standards',
+      'Nothing is measured while the app is in the background',
+    ],
+  ),
+  ChangelogEntry(
+    version: '1.0.2',
+    date: '2026-03-29',
+    changes: ['Better layout on tablets'],
+  ),
+  ChangelogEntry(
+    version: '1.0.1',
+    date: '2026-03-23',
+    changes: [
+      'Heatmap surveys: walk around and map your signal',
+      'Step length from your height',
+      'New app icon',
+    ],
+  ),
+  ChangelogEntry(
     version: '1.0.0',
     date: '2026-02-22',
     changes: [

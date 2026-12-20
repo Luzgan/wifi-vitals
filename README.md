@@ -1,16 +1,23 @@
 # WiFi Vitals
 
-A Flutter Android app for real-time WiFi signal measurement and diagnostics. Built for hands-on network troubleshooting — walk around your space, watch metrics update live, and understand exactly what your WiFi is doing.
+A Flutter app for Android that measures a WiFi connection, explains the numbers and maps the signal while you walk. It also builds for iPhone, but Apple gives apps no signal strength, so the signal rating and the heatmap do not work there.
 
 ## What It Does
 
 **Dashboard** — live metrics refreshing every 3 seconds:
 - Signal strength (RSSI in dBm) with 10-reading history chart
-- Latency, jitter, and packet loss (ICMP ping to 8.8.8.8)
+- Latency and jitter (3 ICMP pings to 8.8.8.8 per round), packet loss over the last 100 pings
 - Connection stability score (0–100, derived from signal + latency variance)
 - TX/RX link speeds (PHY-layer rates reported by the chipset)
 
 Every metric card is tappable — shows a rich explanation popup with highlighted values and a horizontal range gauge showing where your current reading falls within Excellent/Good/Fair/Poor zones.
+
+**Heatmap** — a survey of your home:
+- Walk around with the phone flat and pointing ahead. Once per second the app stores the signal and the position.
+- The position comes from counted steps and the direction of the phone. There is no GPS and no floor plan.
+- The map colors the area within 3 m of the readings. Places without a connection are marked.
+- Walls, room labels and export as a picture with scale and legend
+- How it works, step by step: [POSITION_TRACKING.md](POSITION_TRACKING.md)
 
 **Diagnostics** — deeper network details:
 - SSID, BSSID, security protocol, WiFi standard (802.11n/ac/ax)
@@ -56,33 +63,30 @@ Widget Layer
 
 | Service | What it does |
 |---|---|
-| `WifiInfoService` | Wraps the platform channel. Also computes channel congestion by counting nearby APs on same/overlapping channels (±2 for 2.4 GHz, exact match for 5/6 GHz). |
-| `PingService` | ICMP ping via `dart_ping`. Returns average latency, packet loss %, and jitter (mean absolute deviation between consecutive pings). |
-| `DnsService` | Measures `InternetAddress.lookup()` duration for DNS latency. |
+| `WifiInfoService` | Wraps the platform channel and turns raw Android values into names. Also counts the nearby networks whose channel overlaps (less than 22 MHz apart on 2.4 GHz, the same channel on 5 and 6 GHz). |
+| `PingService` | ICMP ping via `dart_ping`. Returns the average latency, the jitter (average difference between consecutive answers) and how many pings were answered. |
+| `DnsService` | Measures how long `InternetAddress.lookup()` takes. A failed lookup has no time. |
 
 ### State management
 
-Riverpod with a single **combined tick** as the heartbeat:
+Riverpod 2. One loop measures everything on the Dashboard and in Diagnostics:
 
 ```
-_liveTickProvider (StreamProvider, 3s interval)
-  └─ Future.wait([wifiInfo, ping])
-      ├─ liveWifiInfoProvider
-      ├─ livePingProvider
-      └─ History providers (signal, latency, jitter, rx, tx, packetLoss)
-            └─ stabilityScoreProvider (computed from signal + latency history)
-                └─ stabilityHistoryProvider
+liveTickProvider (LiveMeasurement, one round every 3 s)
+  ├─ WiFi reading, then 3 pings
+  ├─ packet loss over the last 100 pings
+  └─ MetricHistory: the last 10 rounds of every metric, and the stability score
 ```
 
-All history providers use a 10-item sliding window (`MetricHistoryNotifier`). The stability history listens to `signalHistoryProvider` to stay synchronized with other metric charts — it pushes a value on every tick, even `null` during the initial 3-tick collection period.
+Every round adds exactly one value to each history list, also when nothing could be measured, so all charts show the same moments. The loop rests while the app is hidden and while a survey is open. Pings are skipped when the phone uses mobile data instead of the WiFi.
 
-Channel congestion piggybacks on the same tick but is rate-limited to one scan per 30 seconds.
+Channel congestion follows the same rounds but scans at most once in 30 seconds.
 
 ### Data models
 
 Built with Freezed for immutability:
 - `WifiInfo` — signal, network identity, link speeds, WiFi standard, IP address, security
-- `PingResult` — latency, packet loss, jitter
+- `PingResult` — latency, jitter, pings sent and answered (a plain class)
 
 ## Stability Score
 
@@ -112,7 +116,7 @@ The content model uses a sealed class (`ExplanationItem`) with two variants: `Ex
 ## UI Details
 
 - Material 3 with Inter font, blue-purple accent gradient
-- Three tabs: Dashboard, Diagnostics, and About (PageView with sliding indicator)
+- Four tabs: Dashboard, Diagnostics, Heatmap and About (PageView with sliding indicator)
 - `IntrinsicHeight` on all metric tile rows for consistent card heights
 - Mini bar charts auto-scale to the current data range (data-relative, not fixed)
 - 2-tick grace period before showing "WiFi disconnected" (avoids flash on slow first poll)
@@ -140,7 +144,6 @@ Target device: Samsung Galaxy A36, Android 16 (API 36). Samsung Auto Blocker mus
 | `ACCESS_WIFI_STATE` | Read WiFi info (RSSI, SSID, link speed) |
 | `CHANGE_WIFI_STATE` | Trigger WiFi scans for congestion |
 | `ACCESS_FINE_LOCATION` | Required on Android 10+ to read SSID/BSSID |
-| `NEARBY_WIFI_DEVICES` | Required on Android 13+ for WiFi scanning |
 | `INTERNET` | Ping, DNS lookups |
 
 ## Dependencies
@@ -149,9 +152,10 @@ Target device: Samsung Galaxy A36, Android 16 (API 36). Samsung Auto Blocker mus
 |---|---|
 | `flutter_riverpod` | State management |
 | `dart_ping` | ICMP latency measurement |
-| `network_info_plus` | WiFi info supplement |
 | `freezed` | Immutable data models |
-| `fl_chart` | Metric history bar charts |
+| `sensors_plus`, `flutter_compass` | Steps, turns and direction for surveys |
+| `sqflite` | Surveys on the phone |
+| `share_plus` | Sharing a survey as a picture |
 | `permission_handler` | Runtime permission requests |
 | `package_info_plus` | App version display |
 | `url_launcher` | Ko-fi link in About screen |
@@ -162,4 +166,6 @@ Target device: Samsung Galaxy A36, Android 16 (API 36). Samsung Auto Blocker mus
 flutter test
 ```
 
-Tests cover stability score computation (23 cases including threshold boundaries, blending weights, edge cases, and the CV→stddev migration rationale).
+The survey tests walk a fake phone through the real sensor plugins and record into a real SQLite database. The screen tests store pictures in `build/screens`.
+
+GitHub Actions runs the analyzer, the tests and both builds on every push, with the Flutter version set in `.github/workflows/ci.yml`. Each run keeps the debug APK and the pictures for 14 days. A tag like `v1.1.0` builds the signed bundle and uploads it to Google Play as a draft for internal testing.
