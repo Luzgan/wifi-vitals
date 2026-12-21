@@ -1,18 +1,16 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/services/wifi_info_service.dart';
 import '../../../data/services/ping_service.dart';
+import '../../../data/services/service_providers.dart';
+import '../../../data/services/wifi_info_service.dart';
 import '../../../data/models/wifi_info.dart';
 import '../../../data/models/ping_result.dart';
 import '../../heatmap/providers/heatmap_providers.dart';
 import 'metric_history.dart';
 
+export '../../../data/services/service_providers.dart';
 export 'metric_history.dart' show computeStabilityScore;
-
-// Service singletons
-final wifiInfoServiceProvider = Provider((ref) => WifiInfoService());
-final pingServiceProvider = Provider((ref) => PingService());
 
 // ── Measuring ──
 
@@ -42,11 +40,8 @@ final liveTickProvider =
     wifiService: ref.watch(wifiInfoServiceProvider),
     pingService: ref.watch(pingServiceProvider),
   );
-  // A survey takes its own readings, so nothing else measures while one is
-  // open.
   ref.listen(
-    heatmapRecordingProvider
-        .select((survey) => survey.phase != RecordingPhase.idle),
+    surveyOpenProvider,
     (_, surveyOpen) => measurement.surveyOpen = surveyOpen,
     fireImmediately: true,
   );

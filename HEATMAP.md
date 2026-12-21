@@ -1,0 +1,95 @@
+# How the heatmap works
+
+A survey answers one question: how strong is the WiFi in each part of the home?
+
+The user draws the rooms, stands somewhere, taps that place on the plan and waits 6 seconds. The app measures the signal there. Colors spread from every measured place and fade out where nothing was measured nearby.
+
+The app never guesses where the phone is. It uses no GPS, no compass, no step counting and no camera.
+
+This document describes the code as it is. Change both together.
+
+| Part | File in `lib/features/heatmap` |
+|---|---|
+| Rooms, floors, readings | `data/models/`, stored by `data/heatmap_database.dart` |
+| Walls and joined rooms | `data/services/floor_plan.dart` |
+| Measuring one place | `data/services/spot_reading.dart`, `providers/survey_controller.dart` |
+| Spreading the signal | `data/services/signal_map.dart` |
+| Drawing it | `presentation/widgets/floor_painter.dart` |
+
+## 1. The plan
+
+A room is a box, drawn from corner to corner. Corners fall on whole half meters. The sizes do not have to be exact, because every tap is seen relative to the walls.
+
+**L-shaped rooms:** boxes that touch and have the same name are one room, without a wall in between. When a new box touches a room, the app offers to make it a part of that room.
+
+**Floors:** a survey begins with one floor. More can be added above or below. Each has its own rooms and readings. Readings on one floor say nothing about another.
+
+## 2. Measuring a place
+
+After the tap the app takes 6 seconds:
+
+1. For the first 3 seconds it only waits. Android refreshes the signal about every 3 seconds (`config_wifiPollRssiIntervalMilliseconds` is 3000 in Android's source, phone makers can change it), so right after the tap it can still report the value of the place before.
+2. In the 3 seconds after that it reads the signal every half second, 7 times, and stores the average.
+
+If the phone has no WiFi in more than half of these readings, the place is stored as one without WiFi, with -100 dBm and its own mark.
+
+A tap somewhere else starts over there. A hidden app stops measuring.
+
+## 3. Spreading the signal
+
+The area is split into squares of 0.25 m. For every square and every reading:
+
+```
+distance = straight way to the reading + 2 m for every wall in between
+weight   = (1 / distance - 1 / 5 m)²          0 from 5 m
+```
+
+**The color** is the average of all readings by weight:
+
+```
+signal = sum(weight × reading) / sum(weight)
+```
+
+Red is -90 dBm, orange -60, green -30.
+
+**The opacity** says how much is known. It depends only on the closest reading:
+
+```
+up to 1.5 m    full
+1.5 to 5 m     fading evenly
+from 5 m       nothing
+```
+
+Readings closer than 0.5 m count as 0.5 m, so a single reading does not make a sharp spot.
+
+**Walls** make a reading say less about the other side. The 2 meters are not physics. A thin wall blocks almost nothing and concrete a lot, and the app does not know which one it is. They only say: behind a wall we know less, so measure there. Doors are not drawn, so they are not considered.
+
+Colors end at the outer walls. When something was measured outside of all rooms, for example on a balcony, they are shown there too.
+
+## 4. What the map cannot tell
+
+- **Which access point.** The value belongs to the access point the phone is connected to. With several, phones often stay with a far one although a closer one exists.
+- **Other phones.** Antennas differ, so another phone can read several dBm more or less on the same spot.
+- **The body.** It shields the signal, so facing away from the router reads weaker.
+- **Speed.** A strong signal does not promise a fast connection.
+- **iPhones.** Apple gives apps no signal strength.
+
+## 5. Where the numbers come from
+
+| Number | Value | Origin |
+|---|---|---|
+| Waiting before measuring | 3 s | Android's refresh interval |
+| Measuring | 3 s, every 0.5 s | chosen, at least one fresh value |
+| Reach of a reading | 5 m | chosen, about the size of a large room |
+| Fully known | 1.5 m | chosen |
+| A wall | 2 m | chosen, not physics |
+| Square | 0.25 m | chosen, fine enough to look smooth |
+| Red and green | -90, -30 dBm | usual range of WiFi signals |
+
+## 6. Older surveys
+
+Before version 1.1 positions came from counted steps, and walls and names were drawn by hand. These surveys still open, on one floor. Their walls and names are shown and count as walls.
+
+## 7. Tests
+
+`test/heatmap/plan_and_signal_test.dart` covers the calculation, `survey_storage_test.dart` a real database including older versions, and `survey_screen_test.dart` draws and measures with fingers on the real screen and stores pictures of it.

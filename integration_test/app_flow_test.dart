@@ -200,56 +200,21 @@ void main() {
       debugPrint('✓ Diagnostics: DNS resolution bars rendered');
     });
 
-    testWidgets('Heatmap tab empty state and calibration', (tester) async {
+    testWidgets('Heatmap: a new survey starts with drawing', (tester) async {
       await tester.pumpWidget(buildTestApp());
       await pumpFor(tester, const Duration(seconds: 3));
 
-      // Navigate to Heatmap
       await tester.tap(find.text('Heatmap'));
       await pumpFor(tester, const Duration(seconds: 2));
-
-      // Empty state
       expect(find.text('No surveys yet'), findsOneWidget);
-      expect(find.byIcon(Icons.add_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.straighten_rounded), findsOneWidget);
-      debugPrint('✓ Heatmap: empty state rendered');
 
-      // Open calibration sheet
-      await tester.tap(find.byIcon(Icons.straighten_rounded));
-      await pumpFor(tester, const Duration(seconds: 1));
-
-      expect(find.byType(Slider), findsOneWidget);
-      debugPrint('✓ Heatmap: calibration sheet with slider opened');
-
-      // Dismiss
-      await tester.tapAt(const Offset(200, 50));
-      await pumpFor(tester, const Duration(seconds: 1));
-    });
-
-    testWidgets('Heatmap FAB opens calibration on first use', (tester) async {
-      await tester.pumpWidget(buildTestApp());
-      await pumpFor(tester, const Duration(seconds: 3));
-
-      await tester.tap(find.text('Heatmap'));
-      await pumpFor(tester, const Duration(seconds: 2));
-
-      // Tap FAB
       await tester.tap(find.byIcon(Icons.add_rounded));
       await pumpFor(tester, const Duration(seconds: 2));
+      expect(find.text('Draw your first room'), findsOneWidget);
 
-      // Should show calibration (first use) or recording screen
-      final showedCalibration = find.byType(Slider).evaluate().isNotEmpty;
-      final showedRecording =
-          find.text('Steps').evaluate().isNotEmpty ||
-              find.text('Points').evaluate().isNotEmpty;
-      expect(
-        showedCalibration || showedRecording,
-        isTrue,
-        reason: 'FAB should open calibration or recording screen',
-      );
-      debugPrint(
-        '✓ Heatmap FAB: ${showedCalibration ? "calibration" : "recording"} opened',
-      );
+      await tester.tap(find.byTooltip('Back'));
+      await pumpFor(tester, const Duration(seconds: 2));
+      expect(find.text('No surveys yet'), findsOneWidget);
     });
 
     testWidgets('About screen content and changelog', (tester) async {

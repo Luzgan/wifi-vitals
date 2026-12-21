@@ -6,7 +6,7 @@ title: Privacy Policy
 # Privacy Policy
 
 **WiFi Vitals**
-**Effective Date: December 20, 2026**
+**Effective Date: December 21, 2026**
 
 ## Introduction
 
@@ -26,26 +26,20 @@ The App reads the following to show and map the quality of your connection:
 - Latency, jitter and packet loss
 - The time DNS lookups take
 
-### Sensor Data
+### Heatmap Surveys
 
-While you record a heatmap survey, the App reads these sensors to estimate where you walk:
-
-- **Accelerometer**: counts your steps and tells how the phone is held
-- **Gyroscope**: follows your turns
-- **Compass**: gives the direction
-
-Sensor readings are used on the phone at that moment and are not stored. A survey stores the estimated position, the signal strength, the network name, the access point identifier, the frequency and the time of each reading.
+A survey stores the floors and rooms you draw, their names, and for every place you measure: the position on your drawing, the signal strength, the network name, the access point identifier, the frequency and the time.
 
 ### Location Permission
 
 - **Android**: the operating system requires this permission before an app may read the WiFi network name and the networks nearby.
-- **iOS**: the operating system requires it to read the WiFi network details and the compass.
+- **iOS**: the operating system requires it to read the WiFi network details.
 
-The App does not use GPS and does not record your geographic location. Positions in a survey are counted in meters from the point where you started.
+The App does not use GPS, motion sensors or the camera, and it does not record your geographic location. You mark on your own drawing where you stand.
 
 ## Where Data Is Stored
 
-Surveys, walls, room labels and your step length are stored on your phone.
+Your surveys are stored on your phone.
 
 If backups are switched on in your phone's settings, Android or iOS may include the App's data in the backup of your own Google or Apple account. The developer has no access to it.
 
@@ -53,7 +47,7 @@ When you share a survey as a picture, you choose where it goes.
 
 ## Services the App Contacts
 
-To measure your connection, the App has to send something through it. No survey, network name or sensor reading is included.
+To measure your connection, the App has to send something through it. No survey and no network name is included.
 
 - **Google Public DNS (8.8.8.8)**, on Android: small ping messages about once per second while the App is on the screen. They measure latency, jitter and packet loss.
 - **Cloudflare (1.1.1.1)**, on iOS: short web requests for the same purpose.

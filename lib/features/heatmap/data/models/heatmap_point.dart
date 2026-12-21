@@ -1,11 +1,16 @@
+/// The signal measured at one place.
 class HeatmapPoint {
   /// Signal value stored for a place without a WiFi connection.
   static const noConnectionRssi = -100;
 
   final int? id;
   final String sessionId;
+
+  /// Place on the plan in meters, x to the right and y upwards.
   final double x;
   final double y;
+
+  /// Level of the floor.
   final int floor;
   final int rssi;
 

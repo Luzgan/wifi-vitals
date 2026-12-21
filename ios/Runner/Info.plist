@@ -67,8 +67,6 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>WiFi Vitals needs location access to read WiFi network information (SSID, signal strength) and compass heading for heatmap surveys.</string>
-	<key>NSMotionUsageDescription</key>
-	<string>WiFi Vitals uses motion sensors (accelerometer, gyroscope) for step detection and heading estimation during heatmap surveys.</string>
+	<string>WiFi Vitals needs location access to read WiFi network information (SSID, signal strength).</string>
 </dict>
 </plist>

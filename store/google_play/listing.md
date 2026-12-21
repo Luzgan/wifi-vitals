@@ -8,7 +8,7 @@ Real-time WiFi signal analyzer with indoor heatmap survey and network diagnostic
 
 ## Full Description (4000 char max)
 
-Why is the WiFi slow in this room? WiFi Vitals measures your connection, shows what the numbers mean and maps the signal while you walk through your home.
+Why is the WiFi slow in this room? WiFi Vitals measures your connection, shows what the numbers mean and draws a map of the signal in your home.
 
 LIVE DASHBOARD
 - Signal strength with a plain rating
@@ -18,12 +18,13 @@ LIVE DASHBOARD
 - Tap any value to read what it means
 
 HEATMAP OF YOUR HOME
-- Walk through your rooms and the app records the signal along the way
-- See where the signal is strong, weak or missing
-- Draw walls and add room names
+- Draw your rooms with a finger, on as many floors as you have
+- Stand somewhere, tap that place and wait 6 seconds
+- Colors show where the signal is strong, weak or missing
+- Where nothing was measured the colors fade, so you see what is still open
 - Share the map as a picture with a scale and a legend
 
-The app has no floor plan and no GPS indoors. It counts your steps and follows your turns, so the map is an estimate. In a home, expect positions to be off by a meter or two. Hold the phone flat, pointing where you walk, and go slowly.
+The drawing does not have to be exact. The map is an estimate between the places you measured, and it does not know what your walls are made of.
 
 NETWORK DETAILS
 - Security type, WiFi standard, channel and band

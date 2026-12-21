@@ -1,3 +1,4 @@
+/// A wall drawn in a survey from before version 1.1. Rooms replaced them.
 class WallSegment {
   final int? id;
   final String sessionId;

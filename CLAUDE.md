@@ -1,11 +1,11 @@
 # WiFi Vitals
 
-Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. Provides a real-time dashboard with signal strength, latency, jitter, and packet loss — plus a heatmap feature for walking around a space and mapping WiFi coverage room by room.
+Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. Provides a real-time dashboard with signal strength, latency, jitter, and packet loss — plus a heatmap: draw the home, tap where you stand, see the signal room by room.
 
 ## What the App Does
 
 - **Dashboard** — Live WiFi metrics (RSSI, latency, jitter, packet loss) with history charts and a signal quality hero widget
-- **Heatmap** — Indoor WiFi survey: walk around, the app counts steps and stores signal + position once per second, then colors the area within 3 m of the readings. Wall drawing, room labels, PNG export. No automatic position correction: the only one is closing the path at the end, when the user says they are back at the start. Multi-floor exists in the code but is switched off (`PlatformCapabilities.enableMultiFloor`). How it works: `POSITION_TRACKING.md`, keep it in step with the code
+- **Heatmap** — Survey of a home: draw rooms on one or more floors, tap the place you stand on, the app measures there for 6 seconds. Colors spread from the readings and fade out where nothing was measured nearby. No sensors: counting steps was removed in 1.1, because steps at home are not equal. How it works: `HEATMAP.md`, keep it in step with the code
 - **Diagnostics** — DNS resolution checks and network troubleshooting
 - **About** — App version, changelog
 
@@ -14,9 +14,7 @@ Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. P
 - **Flutter 3.50** / Dart 3.11+ — Android + iOS
 - **Riverpod 2** — State management (flutter_riverpod, no code generation)
 - **Freezed** — Immutable data models with code generation
-- **sqflite** — Local SQLite database for heatmap sessions/points/walls/labels
-- **sensors_plus** — Accelerometer (steps, how the phone is held), gyroscope (turns)
-- **flutter_compass** — Compass heading for dead reckoning
+- **sqflite** — Local SQLite database for surveys (floors, rooms, readings)
 - **dart_ping** — ICMP ping for latency/jitter (Android); HTTP latency fallback (iOS)
 - **Platform channels** — Native Kotlin/Swift for WiFi info (RSSI, SSID, BSSID, frequency)
 
@@ -50,15 +48,13 @@ lib/
     heatmap/                         # Heatmap survey feature
       data/
         heatmap_database.dart        # SQLite operations
-        models/                      # HeatmapPoint, HeatmapSession, WallSegment, RoomLabel
-        services/                    # IDW interpolation, position tracking, floor detection, drift correction
+        models/                      # HeatmapSession, SurveyFloor, Room, HeatmapPoint (old: WallSegment, RoomLabel)
+        services/                    # Walls and joined rooms, spreading the signal, measuring a place
       presentation/
-        heatmap_tab.dart             # Session list + FAB
-        recording_screen.dart        # Active recording UI
-        session_detail_screen.dart   # Heatmap viewer + wall/label editing
-        step_calibration_sheet.dart  # Step length calibration
-        widgets/                     # HeatmapPainter, PathPainter, FloorCardSelector
-      providers/                     # Riverpod state (recording, sessions)
+        heatmap_tab.dart             # Survey list + FAB
+        survey_screen.dart           # Draw, measure, share
+        widgets/                     # Zoomable view, painters, panels, exported picture
+      providers/                     # Survey list, SurveyController (one open survey)
     diagnostics/                     # DNS/network diagnostics
     about/                           # About screen + changelog
   platform/

@@ -1,3 +1,4 @@
+/// A name placed in a survey from before version 1.1. Rooms replaced them.
 class RoomLabel {
   final int? id;
   final String sessionId;

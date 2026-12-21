@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wifi_measure/core/theme/app_theme.dart';
 import 'package:wifi_measure/data/models/ping_result.dart';
 import 'package:wifi_measure/data/models/wifi_info.dart';
@@ -14,7 +13,6 @@ import 'package:wifi_measure/features/dashboard/providers/dashboard_providers.da
 import 'package:wifi_measure/features/diagnostics/presentation/diagnostics_screen.dart';
 import 'package:wifi_measure/features/heatmap/providers/heatmap_providers.dart';
 
-import 'heatmap/survey_fakes.dart';
 import 'pictures.dart';
 
 const _home = WifiInfo(
@@ -77,12 +75,10 @@ void main() {
   late _Wifi wifi;
   late _Ping ping;
   late _Dns dns;
-  late HeatmapRecordingNotifier survey;
   LocationProblem? locationProblem;
 
   setUpAll(loadFonts);
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
     wifi = _Wifi();
     ping = _Ping();
     dns = _Dns();
@@ -91,20 +87,11 @@ void main() {
 
   Future<void> open(WidgetTester tester, Widget screen) async {
     usePhoneScreen(tester);
-    final db = MemoryDatabase();
-    survey = HeatmapRecordingNotifier(
-      db: db,
-      wifiService: FakeWifi(),
-      positionService: FakePosition(),
-      keepScreenOn: (_) {},
-    );
     await tester.pumpWidget(photographed(ProviderScope(
       overrides: [
         wifiInfoServiceProvider.overrideWithValue(wifi),
         pingServiceProvider.overrideWithValue(ping),
         dnsServiceProvider.overrideWithValue(dns),
-        heatmapDatabaseProvider.overrideWithValue(db),
-        heatmapRecordingProvider.overrideWith((ref) => survey),
         locationProblemProvider.overrideWith((ref) async => locationProblem),
       ],
       child: MaterialApp(
@@ -158,14 +145,16 @@ void main() {
   testWidgets('nothing else measures during a survey', (tester) async {
     await open(tester, const DashboardScreen());
     await rounds(tester, 1);
-    survey.startRecording();
+    final survey = ProviderScope.containerOf(
+            tester.element(find.byType(DashboardScreen)))
+        .read(surveyOpenProvider.notifier);
+    survey.state = true;
     await rounds(tester, 1);
-    expect(survey.state.phase, RecordingPhase.recording);
     final before = ping.rounds;
     await rounds(tester, 5);
     expect(ping.rounds, before);
 
-    survey.discard();
+    survey.state = false;
     await rounds(tester, 2);
     expect(ping.rounds, greaterThan(before));
     await close(tester);

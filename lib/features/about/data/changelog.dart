@@ -14,15 +14,13 @@ class ChangelogEntry {
 const changelog = <ChangelogEntry>[
   ChangelogEntry(
     version: '1.1.0',
-    date: '2026-12-20',
+    date: '2026-12-21',
     changes: [
-      'Surveys: places without WiFi are recorded and marked',
-      'Surveys: colors end 3 m from the places where you walked',
-      'Surveys: the path stays straight when you pass an earlier spot',
-      'Surveys: Resume goes on from the place where you paused',
-      'Surveys: save or delete when you leave',
-      'Surveys: phones without a compass can record too',
-      'Surveys: shared pictures have a name, a scale and a legend',
+      'Heatmap: draw your rooms and tap where you stand to measure',
+      'Heatmap: as many floors as your home has',
+      'Heatmap: colors fade where nothing was measured nearby',
+      'Heatmap: places without WiFi are marked',
+      'Heatmap: shared pictures show all floors, a scale and a legend',
       'A WiFi without internet is shown as connected',
       'Packet loss is counted over 100 pings',
       'Correct names for WPA3 networks and WiFi standards',
@@ -39,7 +37,6 @@ const changelog = <ChangelogEntry>[
     date: '2026-03-23',
     changes: [
       'Heatmap surveys: walk around and map your signal',
-      'Step length from your height',
       'New app icon',
     ],
   ),

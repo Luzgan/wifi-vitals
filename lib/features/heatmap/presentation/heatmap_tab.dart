@@ -1,9 +1,37 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+import '../data/models/heatmap_session.dart';
 import '../providers/heatmap_providers.dart';
-import 'recording_screen.dart';
-import 'session_detail_screen.dart';
-import 'step_calibration_sheet.dart';
+import 'survey_screen.dart';
+
+/// Show a survey. One that was left empty is not kept.
+Future<void> _openSurvey(BuildContext context, WidgetRef ref, String id) async {
+  final open = ref.read(surveyOpenProvider.notifier);
+  final sessions = ref.read(heatmapSessionsProvider.notifier);
+  final db = ref.read(heatmapDatabaseProvider);
+
+  open.state = true;
+  await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => SurveyScreen(sessionId: id)));
+  open.state = false;
+
+  final isEmpty =
+      (await db.getRooms(id)).isEmpty && (await db.getPoints(id)).isEmpty;
+  if (isEmpty) await db.deleteSession(id);
+  await sessions.load();
+}
+
+Future<void> _newSurvey(BuildContext context, WidgetRef ref) async {
+  final now = DateTime.now();
+  final session = HeatmapSession(
+    id: const Uuid().v4(),
+    name: 'Survey ${now.month}/${now.day}',
+    createdAt: now,
+  );
+  await ref.read(heatmapDatabaseProvider).createSession(session);
+  if (context.mounted) await _openSurvey(context, ref, session.id);
+}
 
 class HeatmapTab extends ConsumerWidget {
   const HeatmapTab({super.key});
@@ -37,7 +65,7 @@ class HeatmapTab extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Tap + to walk around your home\nand map your WiFi signal',
+                    'Tap + to draw your home\nand map its WiFi signal',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13,
@@ -56,12 +84,7 @@ class HeatmapTab extends ConsumerWidget {
               final session = sessions[i];
               return _SessionCard(
                 session: session,
-                onTap: () {
-                  Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) =>
-                        SessionDetailScreen(sessionId: session.id),
-                  ));
-                },
+                onTap: () => _openSurvey(context, ref, session.id),
                 onDelete: () async {
                   final confirm = await showDialog<bool>(
                     context: context,
@@ -91,55 +114,12 @@ class HeatmapTab extends ConsumerWidget {
             },
           ),
 
-        // Calibrate button (top-right)
-        Positioned(
-          right: 20,
-          bottom: 84,
-          child: GestureDetector(
-            onTap: () => showStepCalibrationSheet(context),
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: const Color(0xFF1A1A2E).withValues(alpha: 0.08),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Icon(
-                Icons.straighten_rounded,
-                size: 20,
-                color: const Color(0xFF1A1A2E).withValues(alpha: 0.45),
-              ),
-            ),
-          ),
-        ),
-
         // FAB
         Positioned(
           right: 20,
           bottom: 20,
           child: GestureDetector(
-            onTap: () async {
-              final calibrated = await hasCalibrated();
-              if (!calibrated) {
-                if (!context.mounted) return;
-                final result = await showStepCalibrationSheet(context);
-                if (result == null) return; // user dismissed without calibrating
-              }
-              if (!context.mounted) return;
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const RecordingScreen()),
-              );
-            },
+            onTap: () => _newSurvey(context, ref),
             child: Container(
               width: 56,
               height: 56,
@@ -169,7 +149,7 @@ class HeatmapTab extends ConsumerWidget {
 }
 
 class _SessionCard extends StatelessWidget {
-  final dynamic session;
+  final HeatmapSession session;
   final VoidCallback onTap;
   final VoidCallback onDelete;
 
@@ -181,7 +161,7 @@ class _SessionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final date = session.createdAt as DateTime;
+    final date = session.createdAt;
     final dateStr =
         '${date.month}/${date.day}/${date.year} ${date.hour}:${date.minute.toString().padLeft(2, '0')}';
 
@@ -206,7 +186,7 @@ class _SessionCard extends StatelessWidget {
                 color: const Color(0xFF0099FF).withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.route_rounded,
+              child: const Icon(Icons.grid_view_rounded,
                   size: 20, color: Color(0xFF0099FF)),
             ),
             const SizedBox(width: 12),
@@ -215,7 +195,7 @@ class _SessionCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    session.name as String,
+                    session.name,
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -224,7 +204,8 @@ class _SessionCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '$dateStr · ${session.pointCount} points',
+                    '$dateStr · ${session.pointCount} '
+                    '${session.pointCount == 1 ? 'measurement' : 'measurements'}',
                     style: TextStyle(
                       fontSize: 11,
                       color: const Color(0xFF1A1A2E).withValues(alpha: 0.4),

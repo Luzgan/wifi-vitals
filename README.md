@@ -1,6 +1,6 @@
 # WiFi Vitals
 
-A Flutter app for Android that measures a WiFi connection, explains the numbers and maps the signal while you walk. It also builds for iPhone, but Apple gives apps no signal strength, so the signal rating and the heatmap do not work there.
+A Flutter app for Android that measures a WiFi connection, explains the numbers and draws a map of the signal in a home. It also builds for iPhone, but Apple gives apps no signal strength, so the signal rating and the heatmap do not work there.
 
 ## What It Does
 
@@ -12,12 +12,12 @@ A Flutter app for Android that measures a WiFi connection, explains the numbers 
 
 Every metric card is tappable — shows a rich explanation popup with highlighted values and a horizontal range gauge showing where your current reading falls within Excellent/Good/Fair/Poor zones.
 
-**Heatmap** — a survey of your home:
-- Walk around with the phone flat and pointing ahead. Once per second the app stores the signal and the position.
-- The position comes from counted steps and the direction of the phone. There is no GPS and no floor plan.
-- The map colors the area within 3 m of the readings. Places without a connection are marked.
-- Walls, room labels and export as a picture with scale and legend
-- How it works, step by step: [POSITION_TRACKING.md](POSITION_TRACKING.md)
+**Heatmap** — a map of the signal at home:
+- Draw rooms with a finger, on as many floors as needed
+- Stand somewhere, tap that place on the plan, wait 6 seconds
+- Colors spread from the measured places and fade out where nothing was measured nearby. Walls make a reading say less about the other side
+- Export as a picture with all floors, a scale and a legend
+- How it works, step by step: [HEATMAP.md](HEATMAP.md)
 
 **Diagnostics** — deeper network details:
 - SSID, BSSID, security protocol, WiFi standard (802.11n/ac/ax)
@@ -153,7 +153,6 @@ Target device: Samsung Galaxy A36, Android 16 (API 36). Samsung Auto Blocker mus
 | `flutter_riverpod` | State management |
 | `dart_ping` | ICMP latency measurement |
 | `freezed` | Immutable data models |
-| `sensors_plus`, `flutter_compass` | Steps, turns and direction for surveys |
 | `sqflite` | Surveys on the phone |
 | `share_plus` | Sharing a survey as a picture |
 | `permission_handler` | Runtime permission requests |
@@ -166,6 +165,6 @@ Target device: Samsung Galaxy A36, Android 16 (API 36). Samsung Auto Blocker mus
 flutter test
 ```
 
-The survey tests walk a fake phone through the real sensor plugins and record into a real SQLite database. The screen tests store pictures in `build/screens`.
+The survey tests draw rooms and measure on the real screen, and store into a real SQLite database. The screen tests store pictures in `build/screens`.
 
 GitHub Actions runs the analyzer, the tests and both builds on every push, with the Flutter version set in `.github/workflows/ci.yml`. Each run keeps the debug APK and the pictures for 14 days. A tag like `v1.1.0` builds the signed bundle and uploads it to Google Play as a draft for internal testing.
