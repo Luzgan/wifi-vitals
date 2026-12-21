@@ -28,14 +28,14 @@ The App reads the following to show and map the quality of your connection:
 
 ### Heatmap Surveys
 
-A survey stores the floors and rooms you draw, their names, and for every place you measure: the position on your drawing, the signal strength, the network name, the access point identifier, the frequency and the time.
+A survey stores the floors and rooms you add, their names, and for every place you measure: the position on your plan, the signal strength, the network name, the access point identifier, the frequency and the time.
 
 ### Location Permission
 
 - **Android**: the operating system requires this permission before an app may read the WiFi network name and the networks nearby.
 - **iOS**: the operating system requires it to read the WiFi network details.
 
-The App does not use GPS, motion sensors or the camera, and it does not record your geographic location. You mark on your own drawing where you stand.
+The App does not use GPS, motion sensors or the camera, and it does not record your geographic location. You mark on your own plan where you stand.
 
 ## Where Data Is Stored
 

@@ -19,7 +19,7 @@ List<Wall> wallsOf(List<Room> rooms) {
         for (final o in parts)
           if (goesOn(o)) (o.left, o.right),
       ];
-      for (final (from, to) in _without(room.left, room.right, gaps)) {
+      for (final (from, to) in partsWithout(room.left, room.right, gaps)) {
         walls.add((x1: from, y1: y, x2: to, y2: y));
       }
     }
@@ -29,7 +29,7 @@ List<Wall> wallsOf(List<Room> rooms) {
         for (final o in parts)
           if (goesOn(o)) (o.bottom, o.top),
       ];
-      for (final (from, to) in _without(room.bottom, room.top, gaps)) {
+      for (final (from, to) in partsWithout(room.bottom, room.top, gaps)) {
         walls.add((x1: x, y1: from, x2: x, y2: to));
       }
     }
@@ -44,7 +44,7 @@ List<Wall> wallsOf(List<Room> rooms) {
 }
 
 /// The parts of [from]..[to] that are not covered by [gaps].
-Iterable<(double, double)> _without(
+Iterable<(double, double)> partsWithout(
   double from,
   double to,
   List<(double, double)> gaps,

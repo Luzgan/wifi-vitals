@@ -1,11 +1,11 @@
 # WiFi Vitals
 
-Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. Provides a real-time dashboard with signal strength, latency, jitter, and packet loss — plus a heatmap: draw the home, tap where you stand, see the signal room by room.
+Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. Provides a real-time dashboard with signal strength, latency, jitter, and packet loss — plus a heatmap: add the rooms, tap where you stand, see the signal room by room.
 
 ## What the App Does
 
 - **Dashboard** — Live WiFi metrics (RSSI, latency, jitter, packet loss) with history charts and a signal quality hero widget
-- **Heatmap** — Survey of a home: draw rooms on one or more floors, tap the place you stand on, the app measures there for 6 seconds. A panel leads from room to room, but only the user decides when to go on. Colors spread from the readings and fade out where nothing was measured nearby. No sensors: counting steps was removed in 1.1, because steps at home are not equal. How it works: `HEATMAP.md`, keep it in step with the code
+- **Heatmap** — Survey of a home: add rooms on one or more floors with the + at every free wall, tap the place you stand on, the app measures there for 6 seconds. A panel leads from room to room, but only the user decides when to go on. Colors spread from the readings and fade out where nothing was measured nearby. No sensors: counting steps was removed in 1.1, because steps at home are not equal. How it works: `HEATMAP.md`, keep it in step with the code
 - **Diagnostics** — DNS resolution checks and network troubleshooting
 - **About** — App version, changelog
 
@@ -49,10 +49,10 @@ lib/
       data/
         heatmap_database.dart        # SQLite operations
         models/                      # HeatmapSession, SurveyFloor, Room, HeatmapPoint (old: WallSegment, RoomLabel)
-        services/                    # Walls and joined rooms, spreading the signal, measuring a place, what comes next
+        services/                    # Walls and joined rooms, spreading the signal, measuring a place, what comes next, where a room fits
       presentation/
         heatmap_tab.dart             # Survey list + FAB
-        survey_screen.dart           # Draw, measure, floors, guidance
+        survey_screen.dart           # Rooms, measuring, floors, guidance
         widgets/                     # Zoomable view, painters, panel, list of floors
       providers/                     # Survey list, SurveyController (one open survey)
     diagnostics/                     # DNS/network diagnostics

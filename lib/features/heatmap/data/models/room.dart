@@ -3,7 +3,7 @@ import 'dart:math' as math;
 /// A room on a floor plan: a box, in meters.
 ///
 /// x grows to the right and y upwards. Boxes that touch and have the same name
-/// are one room, which is how an L-shaped room is drawn.
+/// are one room, which is how an L-shaped room is made.
 class Room {
   final int? id;
   final String sessionId;

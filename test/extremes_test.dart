@@ -19,6 +19,7 @@ import 'package:wifi_measure/features/heatmap/data/models/survey_floor.dart';
 import 'package:wifi_measure/features/heatmap/presentation/heatmap_tab.dart';
 import 'package:wifi_measure/features/heatmap/presentation/survey_screen.dart';
 import 'package:wifi_measure/features/heatmap/presentation/widgets/floor_painter.dart';
+import 'package:wifi_measure/features/heatmap/presentation/widgets/name_dialogs.dart';
 import 'package:wifi_measure/features/heatmap/providers/heatmap_providers.dart';
 
 import 'heatmap/survey_fakes.dart';
@@ -209,9 +210,14 @@ void main() {
         }
         await saveScreen(tester, 'x_${phone}_${name.replaceAll(' ', '_')}');
 
-        // Buttons in the panel are never pushed off the screen.
+        // Buttons in the panel are never pushed off the screen. The names to
+        // choose from can scroll.
         for (final type in [FilledButton, OutlinedButton]) {
-          for (final button in find.byType(type).evaluate()) {
+          final buttons = find.byWidgetPredicate((w) => w.runtimeType == type);
+          for (final button in buttons.evaluate()) {
+            if (button.findAncestorWidgetOfExactType<RoomNameChips>() != null) {
+              continue;
+            }
             final box = button.renderObject! as RenderBox;
             final rect = box.localToGlobal(Offset.zero) & box.size;
             expect((Offset.zero & size).inflate(0.5).contains(rect.topLeft),
@@ -222,6 +228,24 @@ void main() {
                 isTrue,
                 reason: '$rect');
           }
+        }
+
+        // The dots of an open room can be told apart. A corridor of 80 m is
+        // the exception.
+        final open = find.byWidgetPredicate((w) =>
+            w is CustomPaint &&
+            w.painter is FloorOverlayPainter &&
+            (w.painter! as FloorOverlayPainter).room != null);
+        if (open.evaluate().isNotEmpty) {
+          final painter = tester.widget<CustomPaint>(open).painter!
+              as FloorOverlayPainter;
+          final room = roomRect(painter.view, painter.room!);
+          expect(room.shortestSide, greaterThan(50), reason: '$room');
+          expect((Offset.zero & tester.getSize(open)).contains(room.topLeft),
+              isTrue);
+          expect(
+              (Offset.zero & tester.getSize(open)).contains(room.bottomRight),
+              isTrue);
         }
 
         // End everything that measures.
@@ -260,12 +284,24 @@ void main() {
 
     check('house', house);
     check('house reading', house, then: (t) => t.tapAt(t.getCenter(plan)));
-    check('house drawing', house,
-        then: (t) => tap(t, find.text('Draw rooms')));
+    Future<void> openRooms(WidgetTester tester) =>
+        tap(tester, find.text('Rooms'));
+    check('house rooms', house, then: openRooms);
     check('house room', house, then: (t) async {
-      await tap(t, find.text('Draw rooms'));
+      await openRooms(t);
       await t.tapAt(t.getCenter(plan));
     });
+    check('house new room', house, then: (t) async {
+      await openRooms(t);
+      await tap(t, find.text('Add room'));
+    });
+    check('long neighbor', const SurveyScreen(sessionId: '3'), then: (t) async {
+      await openRooms(t);
+      await tap(t, find.text('Add room'));
+    });
+    check('building rooms', const SurveyScreen(sessionId: '1'), then: openRooms);
+    check('empty new room', const SurveyScreen(sessionId: '5'),
+        then: (t) => tap(t, find.text('Add room')));
     check('house floors', house, then: openFloors);
     check('house floor menu', house, then: (t) async {
       await openFloors(t);

@@ -147,72 +147,98 @@ void main() {
     await settle(tester);
   }
 
-  group('drawing', () {
-    testWidgets('a new survey: draw a room, name it, measure it',
-        (tester) async {
+  /// The dot on a side of a box of the plan.
+  Offset dot(WidgetTester tester, double x, double y) => on(tester, x, y);
+
+  Future<void> tapPlus(WidgetTester tester, String description) async {
+    await tester.tap(find.byTooltip(description).first);
+    await settle(tester);
+  }
+
+  group('rooms', () {
+    testWidgets('a new survey: add two rooms and measure', (tester) async {
       await show(tester, const Scaffold(body: HeatmapTab()));
       await tester.tap(find.byIcon(Icons.add_rounded));
       await settle(tester);
-      expect(find.text('Draw your first room'), findsOneWidget);
+      // The plan and the panel both say what to do.
+      expect(find.text('Add your first room'), findsNWidgets(2));
+      expect(find.widgetWithText(FilledButton, 'Add room'), findsOneWidget);
       await saveScreen(tester, 'survey_1_empty');
 
-      // A finger that is not exact: 1.1 to 5.2 m, 2.1 to 5.9 m.
-      final from = on(tester, 1.1, 5.9), to = on(tester, 5.2, 2.1);
-      final finger = await tester.startGesture(from);
-      for (var i = 1; i <= 10; i++) {
-        await finger.moveTo(Offset.lerp(from, to, i / 10)!);
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      await saveScreen(tester, 'survey_2_drawing');
-      await finger.up();
-      await tester.pumpAndSettle();
-      final room = db.rooms.single;
-      expect((room.left, room.bottom, room.width, room.height),
-          (1.0, 2.0, 4.0, 4.0));
-
+      await tester.tap(find.text('Add your first room').first);
+      await settle(tester);
       expect(find.text('Which room is it?'), findsOneWidget);
-      await saveScreen(tester, 'survey_3_name');
-      await tester.tap(find.text('Living room'));
-      await tester.pumpAndSettle();
+      expect(find.text('4 × 4 m'), findsOneWidget);
+      await saveScreen(tester, 'survey_2_new');
+      await tapText(tester, 'Living room');
       expect(db.rooms.single.name, 'Living room');
-      expect(find.text('Draw the next room'), findsOneWidget);
-      await saveScreen(tester, 'survey_3_named');
+      await tapText(tester, 'Done');
+      expect(find.text('Add the next room'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Add room'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Start measuring'),
+          findsOneWidget);
+      await saveScreen(tester, 'survey_3_next');
+
+      await tapPlus(tester, 'Add a room right of Living room');
+      final living = db.rooms.first;
+      expect((db.rooms.last.left, db.rooms.last.bottom, db.rooms.last.height),
+          (living.right, living.bottom, living.height));
+      await tapText(tester, 'Kitchen');
+      await saveScreen(tester, 'survey_4_attached');
+      await tapText(tester, 'Done');
+      expect(db.rooms.map((r) => r.name), ['Living room', 'Kitchen']);
 
       await tapText(tester, 'Start measuring');
-      expect(find.text('Room 1 of 1'), findsOneWidget);
-      expect(find.textContaining('Stand anywhere in this room'),
-          findsOneWidget);
+      expect(find.text('Room 1 of 2'), findsOneWidget);
       wifi.rssi = -47;
-      await tester.tapAt(on(tester, 3, 4));
+      final x = living.left + 2, y = living.bottom + 2;
+      await tester.tapAt(on(tester, x, y));
       await tester.pump(const Duration(seconds: 2));
       expect(find.textContaining('Stay where you are'), findsOneWidget);
-      await saveScreen(tester, 'survey_4_measuring');
+      await saveScreen(tester, 'survey_5_measuring');
       await tester.pump(const Duration(seconds: 5));
       await settle(tester);
       expect(find.textContaining('-47 dBm, excellent.'), findsOneWidget);
       final point = db.points.single;
-      expect(point.rssi, -47);
-      expect((Offset(point.x, point.y) - const Offset(3, 4)).distance,
+      expect((Offset(point.x, point.y) - Offset(x, y)).distance,
           lessThan(0.05));
 
+      await tapText(tester, 'Next room: Kitchen');
       await tapText(tester, 'Show the result');
-      expect(find.text('Weakest place: Living room, -47 dBm.'), findsOneWidget);
+      expect(
+          find.text('Weakest place: Living room, -47 dBm. '
+              'Not measured: Kitchen.'),
+          findsOneWidget);
 
       await tester.tap(find.byTooltip('Back'));
       await settle(tester);
-      expect(find.textContaining('1 floor, 1 room measured'), findsOneWidget);
+      expect(find.textContaining('1 floor, 1 of 2 rooms measured'),
+          findsOneWidget);
     });
 
-    testWidgets('the plan makes space for a room at its edge', (tester) async {
-      await addHome(measured: false);
-      await show(tester, const SurveyScreen(sessionId: 'home'));
-      await tapText(tester, 'Draw rooms');
-      final before = view(tester);
-      await drag(tester, on(tester, 9, 8), on(tester, 10.9, 10));
-      expect(db.rooms, hasLength(_boxes.length + 1));
-      await tapText(tester, 'Office');
-      expect(view(tester).scale, lessThan(before.scale));
-      expect(find.text('Draw the next room'), findsOneWidget);
+    testWidgets('a whole home with nothing but the button', (tester) async {
+      await db.createSession(HeatmapSession(
+          id: 'flat', name: 'Flat', createdAt: DateTime(2026, 12, 21)));
+      await show(tester, const SurveyScreen(sessionId: 'flat'));
+      for (final name in ['Living room', 'Kitchen', 'Bedroom', 'Bathroom',
+        'Hall', 'Office']) {
+        await tapText(tester, 'Add room');
+        await tapText(tester, name);
+        await tapText(tester, 'Done');
+      }
+      expect(db.rooms, hasLength(6));
+      for (final (i, a) in db.rooms.indexed) {
+        for (final b in db.rooms.skip(i + 1)) {
+          // They touch at most, no room is on top of another one.
+          final width =
+              math.min(a.right, b.right) - math.max(a.left, b.left);
+          final height =
+              math.min(a.top, b.top) - math.max(a.bottom, b.bottom);
+          expect(width > 0 && height > 0, isFalse,
+              reason: '${a.name} and ${b.name}');
+        }
+        expect(db.rooms.any((b) => b.id != a.id && b.touches(a)), isTrue);
+      }
     });
 
     testWidgets('a survey that stayed empty is not kept', (tester) async {
@@ -226,62 +252,105 @@ void main() {
       expect(find.text('No surveys yet'), findsOneWidget);
     });
 
-    testWidgets('a tiny drag draws nothing', (tester) async {
+    testWidgets('a double tap adds only one room', (tester) async {
       await addHome(measured: false);
       await show(tester, const SurveyScreen(sessionId: 'home'));
-      await tester.tap(find.text('Draw rooms'));
-      await tester.pumpAndSettle();
-      await drag(tester, on(tester, 0.5, 7.5), on(tester, 2, 7.4));
-      expect(db.rooms, hasLength(_boxes.length));
+      await tapText(tester, 'Rooms');
+      await tester.tap(find.text('Add room'));
+      await tester.tap(find.text('Add room'));
+      await settle(tester);
+      expect(db.rooms, hasLength(_boxes.length + 1));
     });
 
-    testWidgets('a room can be moved, resized and deleted', (tester) async {
+    testWidgets('a new room can be removed again', (tester) async {
       await addHome(measured: false);
       await show(tester, const SurveyScreen(sessionId: 'home'));
-      await tester.tap(find.text('Draw rooms'));
-      await tester.pumpAndSettle();
+      await tapText(tester, 'Rooms');
+      await saveScreen(tester, 'survey_6_rooms');
+      await tapPlus(tester, 'Add a room above Bedroom');
+      expect(db.rooms, hasLength(_boxes.length + 1));
+      // Without a choice it still has a name.
+      expect(db.rooms.last.name, 'Room 1');
+      await tapText(tester, 'Remove');
+      expect(db.rooms, hasLength(_boxes.length));
+      expect(find.text('Add the next room'), findsOneWidget);
+    });
+
+    testWidgets('a part of a room, and a name of its own', (tester) async {
+      await addHome(measured: false);
+      await show(tester, const SurveyScreen(sessionId: 'home'));
+      await tapText(tester, 'Rooms');
+      await tapPlus(tester, 'Add a room right of Kitchen');
+      await tapText(tester, 'Part of Kitchen');
+      expect(db.rooms.last.name, 'Kitchen');
+      // A second kitchen would get a number.
+      expect(find.text('Kitchen 2'), findsOneWidget);
+
+      await tapText(tester, 'Other name');
+      await tester.enterText(find.byType(TextField), 'Pantry');
+      await tapText(tester, 'Save');
+      expect(db.rooms.last.name, 'Pantry');
+      expect(find.widgetWithText(OutlinedButton, 'Pantry'), findsOneWidget);
+    });
+
+    testWidgets('a room can be resized, moved, renamed and deleted',
+        (tester) async {
+      await addHome(measured: false);
+      await show(tester, const SurveyScreen(sessionId: 'home'));
+      await tapText(tester, 'Rooms');
       Room bedroom() => db.rooms.firstWhere((r) => r.name == 'Bedroom');
 
       await tester.tapAt(on(tester, 7, 6.5));
-      await tester.pumpAndSettle();
+      await settle(tester);
       expect(find.text('4 × 3 m'), findsOneWidget);
-      await saveScreen(tester, 'survey_5_selected');
+      expect(find.byTooltip('Add a room above Bedroom'), findsNothing);
+      await saveScreen(tester, 'survey_7_change');
 
-      await drag(tester, on(tester, 7, 6.5), on(tester, 6.5, 7.5));
-      expect((bedroom().left, bedroom().bottom), (4.5, 6.0));
+      // The right wall, then the upper one.
+      await drag(tester, dot(tester, 9, 6.5), dot(tester, 8, 6.5));
+      expect((bedroom().left, bedroom().width), (5.0, 3.0));
+      await drag(tester, dot(tester, 6.5, 8), dot(tester, 6.5, 9));
+      expect((bedroom().bottom, bedroom().height), (5.0, 4.0));
+      expect(find.text('3 × 4 m'), findsOneWidget);
+      // The left wall cannot go past the right one.
+      await drag(tester, dot(tester, 5, 7), dot(tester, 9, 7));
+      expect((bedroom().left, bedroom().width), (7.0, 1.0));
 
-      // The upper right corner.
-      await drag(tester, on(tester, 8.5, 9), on(tester, 8, 8));
-      expect((bedroom().width, bedroom().height), (3.5, 2.0));
-      expect((bedroom().left, bedroom().bottom), (4.5, 6.0));
+      await drag(tester, dot(tester, 7, 7), dot(tester, 5, 7));
+      await drag(tester, on(tester, 6.5, 7), on(tester, 7, 8));
+      expect((bedroom().left, bedroom().bottom), (5.5, 6.0));
 
-      await tester.tap(find.text('Delete'));
-      await tester.pumpAndSettle();
-      expect(db.rooms.where((r) => r.name == 'Bedroom'), isEmpty);
+      await tapText(tester, 'Rename');
+      await tapText(tester, 'Office');
+      await tapText(tester, 'Done');
+      expect(db.rooms.any((r) => r.name == 'Office' && r.floor == 0), isTrue);
+
+      await tester.tapAt(on(tester, 7, 8));
+      await settle(tester);
+      await tapText(tester, 'Delete');
+      expect(db.rooms, hasLength(_boxes.length - 1));
     });
 
-    testWidgets('two fingers zoom and do not draw', (tester) async {
+    testWidgets('a tap next to a room closes it', (tester) async {
       await addHome(measured: false);
       await show(tester, const SurveyScreen(sessionId: 'home'));
-      await tester.tap(find.text('Draw rooms'));
-      await tester.pumpAndSettle();
-      final before = view(tester).scale;
-      final center = tester.getCenter(plan());
-
-      final one = await tester.startGesture(center - const Offset(40, 0));
-      await one.moveBy(const Offset(-30, -40));
-      await tester.pump();
-      final two = await tester.startGesture(center + const Offset(40, 0));
-      for (var i = 0; i < 8; i++) {
-        await one.moveBy(const Offset(-6, 0));
-        await two.moveBy(const Offset(10, 0));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      await one.up();
-      await two.up();
-      await tester.pumpAndSettle();
-      expect(view(tester).scale, greaterThan(before * 1.2));
+      await tapText(tester, 'Rooms');
+      await tester.tapAt(on(tester, 7, 1.5));
+      await settle(tester);
+      expect(find.text('Rename'), findsOneWidget);
+      await tester.tapAt(on(tester, 1, 7.6));
+      await settle(tester);
+      expect(find.text('Rename'), findsNothing);
       expect(db.rooms, hasLength(_boxes.length));
+    });
+
+    testWidgets('a finger on an empty place adds nothing', (tester) async {
+      await addHome(measured: false);
+      await show(tester, const SurveyScreen(sessionId: 'home'));
+      await tapText(tester, 'Rooms');
+      await drag(tester, on(tester, 0.2, 7.8), on(tester, 1.8, 6.4));
+      expect(db.rooms, hasLength(_boxes.length));
+      expect(find.text('Floor 1 of 2'), findsOneWidget);
     });
   });
 
@@ -449,7 +518,7 @@ void main() {
       expect(db.points, hasLength(2));
       await tapText(tester, 'Undo');
       expect(db.points, hasLength(1));
-      expect(find.widgetWithText(FilledButton, 'Draw rooms'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Add rooms'), findsOneWidget);
     });
 
     testWidgets('without a plan, a tap measures nothing', (tester) async {
@@ -508,7 +577,7 @@ void main() {
       await settle(tester);
       expect(tester.getSize(plan()), size);
       expect(view(tester), before);
-      await tapText(tester, 'Draw rooms');
+      await tapText(tester, 'Rooms');
       expect(tester.getSize(plan()), size);
     });
   });
@@ -536,8 +605,8 @@ void main() {
       // Too short.
       await drag(tester, center, center - const Offset(50, 0));
       expect(find.text('Floor 1 of 2'), findsOneWidget);
-      // On the bar, also while drawing.
-      await tapText(tester, 'Draw rooms');
+      // On the bar, also with the rooms.
+      await tapText(tester, 'Rooms');
       await tester.fling(
           find.text('Ground floor'), const Offset(-120, 0), 800);
       await settle(tester);
@@ -600,7 +669,7 @@ void main() {
       await tapText(tester, 'Add floor below');
       expect(find.text('Basement'), findsOneWidget);
       expect(find.text('Floor 1 of 3'), findsOneWidget);
-      expect(find.text('Draw your first room'), findsOneWidget);
+      expect(find.text('Add your first room'), findsNWidgets(2));
 
       await tapText(tester, 'Basement');
       await tester.tap(find.byTooltip('Change Basement'));

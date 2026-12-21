@@ -18,13 +18,13 @@ LIVE DASHBOARD
 - Tap any value to read what it means
 
 HEATMAP OF YOUR HOME
-- Draw your rooms with a finger, on as many floors as you have
+- Add your rooms with a tap, on as many floors as you have
 - Go from room to room, tap where you stand and wait 6 seconds
 - Measure as many places in a room as you like
 - Colors show where the signal is strong, weak or missing
 - Where nothing was measured the colors fade, so you see what is still open
 
-The drawing does not have to be exact. The map is an estimate between the places you measured, and it does not know what your walls are made of.
+The sizes do not have to be exact. The map is an estimate between the places you measured, and it does not know what your walls are made of.
 
 NETWORK DETAILS
 - Security type, WiFi standard, channel and band

@@ -2,7 +2,7 @@
 
 A survey answers one question: how strong is the WiFi in each part of the home?
 
-The user draws the rooms, stands somewhere, taps that place on the plan and waits 6 seconds. The app measures the signal there. Colors spread from every measured place and fade out where nothing was measured nearby.
+The user adds the rooms, stands somewhere, taps that place on the plan and waits 6 seconds. The app measures the signal there. Colors spread from every measured place and fade out where nothing was measured nearby.
 
 The app never guesses where the phone is. It uses no GPS, no compass, no step counting and no camera.
 
@@ -15,18 +15,21 @@ This document describes the code as it is. Change both together.
 | Measuring one place | `data/services/spot_reading.dart`, `providers/survey_controller.dart` |
 | Spreading the signal | `data/services/signal_map.dart` |
 | What to do next | `data/services/survey_guide.dart` |
+| Where another room fits | `data/services/free_places.dart` |
 | Drawing it | `presentation/widgets/floor_painter.dart` |
 | Fingers, floors and the panel below the plan | `presentation/survey_screen.dart` |
 
 ## 1. The plan
 
-A room is a box, drawn from corner to corner. Corners fall on whole half meters. The sizes do not have to be exact, because every tap is seen relative to the walls.
+A room is a box. Its walls fall on whole half meters. The sizes do not have to be exact, because every tap is seen relative to the walls.
 
-**L-shaped rooms:** boxes that touch and have the same name are one room, without a wall in between. When a new box touches a room, the app offers to make it a part of that room.
+**Adding a room:** an empty floor has one big +, and after that there is a + at every free wall. The new room sits right at that wall, is as long as it and 3 m deep, or as deep as there is space. Then the user picks a name and drags the blue dots on its sides until the size fits. A wall of 7 m or more has several +, a wall that is partly taken has one for each free part of at least 1 m. The button "Add room" takes the first free place, beginning at the last room. A tap on a room opens it again to change, rename or delete it. The plan comes closer to a small room while it is open, so that its dots do not lie on top of each other.
+
+**L-shaped rooms:** boxes that touch and have the same name are one room, without a wall in between. When a box touches a room, "Part of" that room is one of the names to pick.
 
 **Floors:** a survey begins with one floor. More can be added above or below. Each has its own rooms and readings. Readings on one floor say nothing about another.
 
-One floor is on the screen at a time. The arrows next to its name go up and down, and so does a swipe over the name. A swipe over the plan does the same while the whole plan is visible. Zoomed in, a finger moves the plan, and while drawing it draws. A tap on the name opens the list of all floors.
+One floor is on the screen at a time. The arrows next to its name go up and down, and so does a swipe over the name. A swipe over the plan does the same while the whole plan is visible. Zoomed in, a finger moves the plan. While a room is open to be changed, it does not change the floor. A tap on the name opens the list of all floors.
 
 ## 2. Measuring a place
 
@@ -43,7 +46,7 @@ A tap somewhere else starts over there. A hidden app stops measuring.
 
 The panel below the plan always says what to do next.
 
-1. It names a room and marks it on the plan. The first one is the first without a reading, in the order the rooms were drawn.
+1. It names a room and marks it on the plan. The first one is the first without a reading, in the order the rooms were added.
 2. After a reading the user stays in the room and can measure as many places as they like. The app says when the room is covered: at least 85% of it is no further than 2.7 m from a reading, walls counted as in section 4.
 3. Only the button goes on. It leads to the next room without a reading, then to the next floor (the ones above first), and at the end to the result. Without a reading in the room, it skips the room.
 
@@ -111,4 +114,4 @@ Before version 1.1 positions came from counted steps, and walls and names were d
 
 ## 8. Tests
 
-`test/heatmap/plan_and_signal_test.dart` covers the calculation, `survey_guide_test.dart` what comes next, `survey_storage_test.dart` a real database including older versions, and `survey_screen_test.dart` draws and measures with fingers on the real screen and stores pictures of it. `test/extremes_test.dart` shows every screen of the app with too much of everything: 9 floors, 30 rooms, 80 m, very long names, the smallest phone, text at 200% and a phone on its side.
+`test/heatmap/plan_and_signal_test.dart` covers the calculation, `survey_guide_test.dart` what comes next, `survey_storage_test.dart` a real database including older versions, `free_places_test.dart` where another room fits, and `survey_screen_test.dart` adds rooms and measures with fingers on the real screen and stores pictures of it. `test/extremes_test.dart` shows every screen of the app with too much of everything: 9 floors, 30 rooms, 80 m, very long names, the smallest phone, text at 200% and a phone on its side.

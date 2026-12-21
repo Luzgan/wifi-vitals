@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' show Offset, Size;
 
+import 'package:flutter/animation.dart' show Tween;
+
 import '../../data/models/heatmap_point.dart';
 import '../../data/models/room.dart';
 import '../../data/models/room_label.dart';
@@ -40,28 +42,12 @@ MapBounds? boundsOf({
   );
 }
 
-/// Whether all of [content] is in [bounds], [margin] meters away from the edge.
-bool isInside(MapBounds content, MapBounds bounds, {double margin = 0}) =>
-    content.left >= bounds.left + margin &&
-    content.right <= bounds.right - margin &&
-    content.bottom >= bounds.bottom + margin &&
-    content.top <= bounds.top - margin;
-
-/// [content] with free space around it, to draw the next room.
-MapBounds withSpaceToDraw(MapBounds content) {
-  const around = 2.0;
-  double missing(double from, double to, double wanted) =>
-      math.max(0, (wanted - (to - from)) / 2);
-  final left = content.left - around, right = content.right + around;
-  final bottom = content.bottom - around, top = content.top + around;
-  final moreX = missing(left, right, 10), moreY = missing(bottom, top, 12);
-  return (
-    left: left - moreX,
-    bottom: bottom - moreY,
-    right: right + moreX,
-    top: top + moreY,
-  );
-}
+/// Whether all of [content] is in [bounds].
+bool isInside(MapBounds content, MapBounds bounds) =>
+    content.left >= bounds.left &&
+    content.right <= bounds.right &&
+    content.bottom >= bounds.bottom &&
+    content.top <= bounds.top;
 
 /// Which part of the plan is on the canvas, and how large.
 class MapView {
@@ -79,18 +65,49 @@ class MapView {
   static const emptyPlan = (left: 0.0, bottom: 0.0, right: 10.0, top: 12.0);
 
   /// Show all of [bounds] in the middle of [size], however large it is.
-  factory MapView.fit(MapBounds bounds, Size size, {double margin = 16}) {
+  ///
+  /// With [margin] pixels around it, and at least [minWidth] meters wide.
+  factory MapView.fit(
+    MapBounds bounds,
+    Size size, {
+    double margin = 16,
+    double minWidth = 1,
+  }) {
     final width = math.max(bounds.right - bounds.left, 1.0);
     final height = math.max(bounds.top - bounds.bottom, 1.0);
-    final scale = math
-        .min((size.width - 2 * margin) / width,
-            (size.height - 2 * margin) / height)
-        .clamp(0.1, 60.0);
+    final fitting = math.min((size.width - 2 * margin) / width,
+        (size.height - 2 * margin) / height);
+    final largest = math.min(60.0, size.width / minWidth);
+    final scale = math.max(0.1, math.min(fitting, largest));
     return MapView(
       scale: scale,
       origin: Offset(
         size.width / 2 - (bounds.left + bounds.right) / 2 * scale,
         size.height / 2 + (bounds.bottom + bounds.top) / 2 * scale,
+      ),
+    );
+  }
+
+  /// As close to [part] as it takes to see it at least [shortest] pixels wide
+  /// and high, or as close as [size] allows with [margin] pixels around it.
+  MapView closerTo(
+    MapBounds part,
+    Size size, {
+    required double shortest,
+    required double margin,
+  }) {
+    final width = part.right - part.left;
+    final height = part.top - part.bottom;
+    final fitting = math.min((size.width - 2 * margin) / width,
+        (size.height - 2 * margin) / height);
+    final next = math.min(fitting, shortest / math.min(width, height));
+    // Close enough already.
+    if (next <= scale) return this;
+    return MapView(
+      scale: next,
+      origin: Offset(
+        size.width / 2 - (part.left + part.right) / 2 * next,
+        size.height / 2 + (part.bottom + part.top) / 2 * next,
       ),
     );
   }
@@ -122,4 +139,15 @@ class MapView {
 
   @override
   int get hashCode => Object.hash(scale, origin);
+}
+
+/// Moves the plan smoothly when a room makes it larger.
+class MapViewTween extends Tween<MapView> {
+  MapViewTween({super.begin, super.end});
+
+  @override
+  MapView lerp(double t) => MapView(
+        scale: begin!.scale + (end!.scale - begin!.scale) * t,
+        origin: Offset.lerp(begin!.origin, end!.origin, t)!,
+      );
 }

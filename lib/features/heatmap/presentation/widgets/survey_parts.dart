@@ -54,7 +54,7 @@ class SurveyTabs extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _tab('Draw rooms', selected: drawing, onTap: () => onChanged(true)),
+            _tab('Rooms', selected: drawing, onTap: () => onChanged(true)),
             _tab('Measure', selected: !drawing, onTap: () => onChanged(false)),
           ],
         ),
@@ -225,6 +225,9 @@ class GuidePanel extends StatefulWidget {
   final String title;
   final String? count;
   final String text;
+
+  /// More to choose from, below the text.
+  final Widget? choices;
   final List<GuideAction> actions;
 
   const GuidePanel({
@@ -232,6 +235,7 @@ class GuidePanel extends StatefulWidget {
     required this.title,
     this.count,
     required this.text,
+    this.choices,
     this.actions = const [],
   });
 
@@ -262,6 +266,7 @@ class _GuidePanelState extends State<GuidePanel> {
   @override
   Widget build(BuildContext context) {
     final count = widget.count;
+    final choices = widget.choices;
     // Two lines are always there, so that the plan keeps its size.
     final twoLines = 2 *
         MediaQuery.textScalerOf(context).scale(_textStyle.fontSize!) *
@@ -309,9 +314,14 @@ class _GuidePanelState extends State<GuidePanel> {
                     ),
                     const SizedBox(height: 4),
                     ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: twoLines),
+                      constraints: BoxConstraints(
+                          minHeight: choices == null ? twoLines : 0),
                       child: Text(widget.text, style: _textStyle),
                     ),
+                    if (choices != null) ...[
+                      const SizedBox(height: 10),
+                      choices,
+                    ],
                   ],
                 ),
               ),
@@ -330,7 +340,8 @@ class _GuidePanelState extends State<GuidePanel> {
   }
 }
 
-/// Buttons in one row. The first one can give way, the others keep their size.
+/// Buttons in one row, where the first one can give way. When that is not
+/// enough, they go below each other.
 class _GuideButtons extends StatelessWidget {
   final List<GuideAction> actions;
   const _GuideButtons(this.actions);
@@ -363,9 +374,10 @@ class _GuideButtons extends StatelessWidget {
 
     bool fits(String label, double width) {
       if (width <= 0) return false;
+      // On two lines at most, and without breaking a word.
+      if (label.split(' ').any((word) => widthOf(word) > width)) return false;
       final painter = layout(label, width);
-      final fits =
-          !painter.didExceedMaxLines && painter.minIntrinsicWidth <= width;
+      final fits = !painter.didExceedMaxLines;
       painter.dispose();
       return fits;
     }
@@ -373,13 +385,22 @@ class _GuideButtons extends StatelessWidget {
     return LayoutBuilder(builder: (context, constraints) {
       final others = actions.skip(1).fold(
           0.0, (sum, a) => sum + widthOf(a.label) + 2 * _padding + 2 + _space);
+      final left = constraints.maxWidth - others - 2 * _padding - 2;
       final first = actions.first;
-      final short = first.shortLabel;
-      final label = short == null ||
-              fits(first.label,
-                  constraints.maxWidth - others - 2 * _padding - 2)
-          ? first.label
-          : short;
+      final label =
+          fits(first.label, left) ? first.label : first.shortLabel ?? first.label;
+      if (!fits(label, left)) {
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(
+            spacing: _space,
+            runSpacing: _space,
+            children: [
+              for (final action in actions) _button(action.label, action),
+            ],
+          ),
+        );
+      }
       return Row(
         children: [
           Flexible(child: _button(label, first)),

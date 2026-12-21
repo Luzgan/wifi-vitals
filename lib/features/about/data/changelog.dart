@@ -16,7 +16,7 @@ const changelog = <ChangelogEntry>[
     version: '1.1.0',
     date: '2026-12-21',
     changes: [
-      'Heatmap: draw your rooms and tap where you stand to measure',
+      'Heatmap: add your rooms and tap where you stand to measure',
       'Heatmap: leads you from room to room and shows the weakest place',
       'Heatmap: as many floors as your home has',
       'Heatmap: colors fade where nothing was measured nearby',

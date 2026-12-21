@@ -94,7 +94,7 @@ class HeatmapTab extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Tap + to draw your home\nand map its WiFi signal',
+                    'Tap + to add your rooms\nand map their WiFi signal',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13,

@@ -241,14 +241,30 @@ void main() {
       expect(view.zoomed(0.9, Offset.zero).scale, view.scale);
     });
 
-    test('there is always space to draw the next room', () {
-      const small = (left: 1.0, bottom: 1.0, right: 4.0, top: 4.0);
-      final space = withSpaceToDraw(small);
-      expect(isInside(small, space, margin: 2), isTrue);
-      expect(space.right - space.left, 10);
-      expect(space.top - space.bottom, 12);
-      final large = withSpaceToDraw((left: 0, bottom: 0, right: 80, top: 2));
-      expect((large.left, large.right), (-2, 82));
+    test('a small plan is not blown up', () {
+      final view = MapView.fit(
+          (left: 0, bottom: 0, right: 3, top: 3), size,
+          margin: 50, minWidth: 9.5);
+      expect(view.scale, closeTo(size.width / 9.5, 1e-9));
+    });
+
+    test('comes closer to a small room, but shows all of it', () {
+      const building = (left: 0.0, bottom: 0.0, right: 60.0, top: 40.0);
+      const room = (left: 50.0, bottom: 30.0, right: 53.0, top: 32.0);
+      final view = MapView.fit(building, size)
+          .closerTo(room, size, shortest: 84, margin: 40);
+      expect(view.scale, closeTo(42, 1e-9));
+      expect((view.toCanvas(51.5, 31) - const Offset(180, 250)).distance,
+          lessThan(1e-9));
+      // A long corridor cannot be shown that large.
+      const corridor = (left: 0.0, bottom: 0.0, right: 60.0, top: 2.0);
+      final long = MapView.fit(building, size)
+          .closerTo(corridor, size, shortest: 84, margin: 40);
+      expect(long.toCanvas(0, 0).dx, greaterThanOrEqualTo(0));
+      expect(long.toCanvas(60, 0).dx, lessThanOrEqualTo(360));
+      // Close enough already.
+      final near = MapView.fit(room, size);
+      expect(near.closerTo(room, size, shortest: 84, margin: 40), near);
     });
 
     test('up on the plan is up on the screen', () {

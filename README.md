@@ -13,7 +13,7 @@ A Flutter app for Android that measures a WiFi connection, explains the numbers 
 Every metric card is tappable — shows a rich explanation popup with highlighted values and a horizontal range gauge showing where your current reading falls within Excellent/Good/Fair/Poor zones.
 
 **Heatmap** — a map of the signal at home:
-- Draw rooms with a finger, on as many floors as needed
+- Add rooms with the + at every free wall, on as many floors as needed
 - The app leads from room to room: stand somewhere, tap that place on the plan, wait 6 seconds. Measure as many places in a room as you like, and go on when you want
 - Colors spread from the measured places and fade out where nothing was measured nearby. Walls make a reading say less about the other side
 - At the end it names the weakest place and the rooms without a reading
@@ -164,6 +164,6 @@ Target device: Samsung Galaxy A36, Android 16 (API 36). Samsung Auto Blocker mus
 flutter test
 ```
 
-The survey tests draw rooms and measure on the real screen, and store into a real SQLite database. `test/extremes_test.dart` shows every screen with very long names, 9 floors, 30 rooms, a small phone, large text and a phone on its side. The screen tests store pictures in `build/screens`.
+The survey tests add rooms and measure on the real screen, and store into a real SQLite database. `test/extremes_test.dart` shows every screen with very long names, 9 floors, 30 rooms, a small phone, large text and a phone on its side. The screen tests store pictures in `build/screens`.
 
 GitHub Actions runs the analyzer, the tests and both builds on every push, with the Flutter version set in `.github/workflows/ci.yml`. Each run keeps the debug APK and the pictures for 14 days. A tag like `v1.1.0` builds the signed bundle and uploads it to Google Play as a draft for internal testing.

@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../data/models/room.dart';
-import 'floor_painter.dart' show mapBlue;
+import 'floor_painter.dart' show mapInk;
+import 'survey_parts.dart' show actionBlue;
 
 /// Ask for a new name. Null when it was canceled, left empty or not changed.
 Future<String?> askName(
@@ -58,22 +60,6 @@ class _NameDialogState extends State<_NameDialog> {
   }
 }
 
-/// Ask what room [room] is. Null when the user skips it.
-Future<String?> askRoomName(
-  BuildContext context, {
-  required Room room,
-  required List<Room> others,
-}) async {
-  final name = await showModalBottomSheet<String>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.white,
-    builder: (_) => _RoomNameSheet(room: room, others: others),
-  );
-  final trimmed = name?.trim() ?? '';
-  return trimmed.isEmpty ? null : trimmed;
-}
-
 const _commonRooms = [
   'Living room',
   'Kitchen',
@@ -100,102 +86,102 @@ List<String> suggestedRoomNames(List<Room> others) {
   return _commonRooms.map(free).toList();
 }
 
-class _RoomNameSheet extends StatefulWidget {
+/// Names to tap for a room: the common ones, and those of the rooms next to it
+/// to become a part of one of them.
+class RoomNameChips extends StatelessWidget {
   final Room room;
+
+  /// The other rooms of the floor.
   final List<Room> others;
-  const _RoomNameSheet({required this.room, required this.others});
+  final ValueChanged<String> onPicked;
 
-  @override
-  State<_RoomNameSheet> createState() => _RoomNameSheetState();
-}
+  const RoomNameChips({
+    super.key,
+    required this.room,
+    required this.others,
+    required this.onPicked,
+  });
 
-class _RoomNameSheetState extends State<_RoomNameSheet> {
-  late final _text = TextEditingController(text: widget.room.name);
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
+  Future<void> _askOther(BuildContext context) async {
+    final name =
+        await askName(context, title: 'Name of the room', current: room.name);
+    if (name != null) onPicked(name);
   }
 
   @override
   Widget build(BuildContext context) {
+    final common = suggestedRoomNames(others);
     final neighbors = {
-      for (final other in widget.others)
-        if (other.name.isNotEmpty && other.touches(widget.room)) other.name,
+      for (final other in others)
+        if (other.name.isNotEmpty && other.touches(room)) other.name,
     };
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-          20, 20, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Which room is it?',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF1A1A2E),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final name in suggestedRoomNames(widget.others))
-                  ActionChip(
-                    label: Text(name),
-                    onPressed: () => Navigator.pop(context, name),
-                  ),
-              ],
-            ),
-            if (neighbors.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              Text(
-                'Or part of a room next to it, without a wall in between:',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: const Color(0xFF1A1A2E).withValues(alpha: 0.6),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final name in neighbors)
-                    ActionChip(
-                      avatar: const Icon(Icons.add_rounded, size: 18),
-                      label: Text(name),
-                      onPressed: () => Navigator.pop(context, name),
-                    ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _text,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(hintText: 'Another name'),
-                    onSubmitted: (name) => Navigator.pop(context, name),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, _text.text),
-                  style: FilledButton.styleFrom(backgroundColor: mapBlue),
-                  child: const Text('Save'),
-                ),
-              ],
-            ),
-          ],
+    // A name that was typed. "Room 2" is only a stopgap, not a choice.
+    final isOwn = room.name.isNotEmpty &&
+        !common.contains(room.name) &&
+        !neighbors.contains(room.name) &&
+        !RegExp(r'^Room \d+$').hasMatch(room.name);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final name in common) _chip(name, name),
+        for (final name in neighbors) _chip('Part of $name', name),
+        if (isOwn) _chip(room.name, room.name),
+        _NameChip(
+          label: 'Other name',
+          selected: false,
+          onTap: () => _askOther(context),
         ),
+      ],
+    );
+  }
+
+  Widget _chip(String label, String name) => _NameChip(
+        label: label,
+        selected: room.name == name,
+        onTap: () => onPicked(name),
+      );
+}
+
+class _NameChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _NameChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      selected: selected,
+      child: OutlinedButton(
+        onPressed: onTap,
+        style: ButtonStyle(
+          minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+          padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 14, vertical: 6)),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.standard,
+          shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+          backgroundColor: WidgetStatePropertyAll(
+              selected ? const Color(0xFFE0F1FF) : Colors.white),
+          foregroundColor: WidgetStatePropertyAll(
+              selected ? const Color(0xFF005C99) : mapInk),
+          side: WidgetStatePropertyAll(BorderSide(
+              color: selected ? actionBlue : const Color(0xFFB9C0CE))),
+          textStyle: WidgetStatePropertyAll(TextStyle(
+            fontFamily: appFontFamily,
+            fontSize: 15,
+            height: 1.2,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          )),
+        ),
+        child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
       ),
     );
   }
