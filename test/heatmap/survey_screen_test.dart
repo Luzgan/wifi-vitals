@@ -615,35 +615,76 @@ void main() {
       expect(wifi.readings, 0);
     });
 
+    /// Two fingers around the middle of the plan, [by] pixels a step apart.
+    Future<void> pinch(WidgetTester tester, double by) async {
+      final center = tester.getCenter(plan());
+      final one = await tester.startGesture(center - const Offset(90, 0));
+      final two = await tester.startGesture(center + const Offset(90, 0));
+      for (var i = 0; i < 10; i++) {
+        await one.moveBy(Offset(-by, 0));
+        await two.moveBy(Offset(by, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await one.up();
+      await two.up();
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('zoomed in, a finger moves the plan instead', (tester) async {
       await addHome();
       await show(tester, const SurveyScreen(sessionId: 'home'));
       final whole = view(tester);
       final center = tester.getCenter(plan());
-
-      Future<void> pinch(double by) async {
-        final one = await tester.startGesture(center - const Offset(90, 0));
-        final two = await tester.startGesture(center + const Offset(90, 0));
-        for (var i = 0; i < 10; i++) {
-          await one.moveBy(Offset(-by, 0));
-          await two.moveBy(Offset(by, 0));
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-        await one.up();
-        await two.up();
-        await tester.pumpAndSettle();
-      }
-
-      await pinch(7);
+      await pinch(tester, 7);
       final zoomed = view(tester);
       expect(zoomed.scale, greaterThan(whole.scale * 1.2));
       await drag(tester, center, center - const Offset(140, 0));
       expect(find.text('Floor 1 of 2'), findsOneWidget);
       expect(view(tester).origin.dx, lessThan(zoomed.origin.dx - 60));
+    });
 
-      // Zoomed out again, the whole plan is back in the middle.
-      await pinch(-8);
-      expect(view(tester), whole);
+    testWidgets('zoomed out, it stays that small', (tester) async {
+      await addHome();
+      await show(tester, const SurveyScreen(sessionId: 'home'));
+      final whole = view(tester).scale;
+      await pinch(tester, -3);
+      final small = view(tester).scale;
+      expect(small, lessThan(whole * 0.9));
+      await pinch(tester, -8);
+      expect(view(tester).scale, lessThan(small));
+      expect(view(tester).scale, closeTo(whole * 0.35, 0.01));
+      // All of it is visible, so a swipe still changes the floor.
+      final center = tester.getCenter(plan());
+      await drag(tester, center, center - const Offset(140, 0));
+      expect(find.text('Floor 2 of 2'), findsOneWidget);
+    });
+
+    testWidgets('zoomed out, there is space to make a room larger',
+        (tester) async {
+      await addHome(measured: false);
+      await show(tester, const SurveyScreen(sessionId: 'home'));
+      await tapText(tester, 'Rooms');
+      await pinch(tester, -4);
+      final small = view(tester).scale;
+      // Neither opening a room nor adding one changes the size again.
+      await tester.tapAt(on(tester, 7, 6.5));
+      await settle(tester);
+      expect(view(tester).scale, small);
+      await drag(tester, on(tester, 9, 6.5), on(tester, 13, 6.5));
+      expect(db.rooms.firstWhere((r) => r.name == 'Bedroom').width, 8);
+      await tapText(tester, 'Done');
+      await tapText(tester, 'Add room');
+      expect(view(tester).scale, small);
+
+      // The plan can be moved, but not out of sight.
+      await tapText(tester, 'Done');
+      final corner = tester.getTopLeft(plan()) + const Offset(20, 20);
+      for (var i = 0; i < 4; i++) {
+        await drag(tester, corner, corner + const Offset(300, 0));
+      }
+      final left = view(tester).toCanvas(0, 0).dx;
+      expect(left, greaterThan(0));
+      expect(left, lessThan(tester.getSize(plan()).width));
     });
 
     testWidgets('with one floor there are no arrows', (tester) async {

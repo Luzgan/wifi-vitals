@@ -237,8 +237,9 @@ void main() {
           (left: 0, bottom: 0, right: 300, top: 20), size);
       expect(view.toCanvas(0, 0).dx, greaterThanOrEqualTo(0));
       expect(view.toCanvas(300, 0).dx, lessThanOrEqualTo(size.width));
-      // Pinching out does not make it larger.
-      expect(view.zoomed(0.9, Offset.zero).scale, view.scale);
+      // Pinching out has a limit, but never makes it larger.
+      expect(view.zoomed(0.5, Offset.zero, smallest: 0.8).scale, 0.8);
+      expect(view.zoomed(0.5, Offset.zero, smallest: 5).scale, view.scale);
     });
 
     test('a small plan is not blown up', () {

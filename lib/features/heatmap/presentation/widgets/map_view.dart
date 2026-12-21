@@ -121,16 +121,32 @@ class MapView {
 
   MapView moved(Offset by) => MapView(scale: scale, origin: origin + by);
 
-  /// Zoom by [factor], keeping the place under [focus] where it is.
-  MapView zoomed(double factor, Offset focus) {
-    // A plan that only fits when it is smaller than 2 pixels per meter can
-    // stay that small.
-    final next =
-        math.min(math.max(scale * factor, math.min(scale, 2.0)), _maxScale);
+  /// Zoom by [factor], keeping the place under [focus] where it is. Not
+  /// further out than [smallest] pixels per meter.
+  MapView zoomed(double factor, Offset focus, {double smallest = 0.1}) {
+    final next = math.min(
+        math.max(scale * factor, math.min(scale, smallest)), _maxScale);
     return MapView(
       scale: next,
       origin: focus + (origin - focus) * (next / scale),
     );
+  }
+
+  /// Moved so far that some of [part] stays on the canvas.
+  MapView keeping(MapBounds part, Size size) {
+    const visible = 60.0;
+    // How far to move so that from..to does not leave 0..length.
+    double back(double from, double to, double length) {
+      final enough = math.min(visible, to - from);
+      if (to < enough) return enough - to;
+      if (from > length - enough) return length - enough - from;
+      return 0;
+    }
+
+    final corner = toCanvas(part.left, part.top);
+    final other = toCanvas(part.right, part.bottom);
+    return moved(Offset(back(corner.dx, other.dx, size.width),
+        back(corner.dy, other.dy, size.height)));
   }
 
   @override

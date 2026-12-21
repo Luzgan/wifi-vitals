@@ -340,15 +340,17 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
   Widget _buildPlan(SurveyState survey, FloorData data, SurveyGuide guide) {
     return LayoutBuilder(builder: (context, constraints) {
       final size = constraints.biggest;
-      if (_size != size) {
-        // What was in the middle stays there.
-        _zoomedView = _zoomedView
-            ?.moved(size.center(Offset.zero) - _size.center(Offset.zero));
-        _size = size;
-      }
       final selected = _drawing
           ? data.rooms.where((r) => r.id == _roomId).firstOrNull
           : null;
+      if (_size != size) {
+        // What was in the middle stays there, unless the names to choose from
+        // would cover the room they are for.
+        _zoomedView = _zoomedView
+            ?.moved(size.center(Offset.zero) - _size.center(Offset.zero));
+        _size = size;
+        if (selected != null) _bringIntoView([selected]);
+      }
       var target = _zoomedView ?? _fittedView(data, size);
       if (_zoomedView == null && selected != null) {
         // The dots on the sides need some space between them.
@@ -411,7 +413,7 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
         behavior: HitTestBehavior.opaque,
         onTapUp: (details) => _onTap(details.localPosition, data),
         onScaleStart: (details) => _onScaleStart(details, data),
-        onScaleUpdate: _onScaleUpdate,
+        onScaleUpdate: (details) => _onScaleUpdate(details, data),
         onScaleEnd: (details) => _onScaleEnd(details, data),
         child: AnimatedBuilder(
           animation: _slide,
@@ -573,12 +575,14 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
         return;
       }
     }
-    _drag = _zoomedView != null
-        ? _Drag.moveView
-        // Next to a dot, a finger is not meant to change the floor.
-        : room == null
-            ? _Drag.changeFloor
-            : null;
+    if (_zoomedView == null) {
+      // Next to a dot, a finger is not meant to change the floor.
+      _drag = room == null ? _Drag.changeFloor : null;
+    } else {
+      final swipes =
+          !_drawing && _state.floors.length > 1 && _isVisible(data.rooms);
+      _drag = swipes ? _Drag.changeFloor : _Drag.moveView;
+    }
   }
 
   /// The side whose dot is under the finger.
@@ -599,16 +603,21 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
     return closest;
   }
 
-  void _onScaleUpdate(ScaleUpdateDetails details) {
+  void _onScaleUpdate(ScaleUpdateDetails details, FloorData data) {
     switch (_drag) {
       case null:
         break;
       case _Drag.moveView:
         final factor = details.scale / _lastZoom;
         _lastZoom = details.scale;
-        setState(() => _zoomedView = _view = _view
+        // Far enough out to have space around the rooms.
+        final smallest = _fittedView(data, _size).scale * 0.35;
+        final next = _view
             .moved(details.focalPointDelta)
-            .zoomed(factor, details.localFocalPoint));
+            .zoomed(factor, details.localFocalPoint, smallest: smallest);
+        final content = data.bounds;
+        setState(() => _zoomedView =
+            _view = content == null ? next : next.keeping(content, _size));
       case _Drag.changeFloor:
         final by = details.focalPointDelta.dx;
         // Where there is no floor, the plan hardly moves.
@@ -660,10 +669,9 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
       case null:
         break;
       case _Drag.moveView:
-        // Zoomed out again: from here on, a finger changes the floor.
-        if (_view.scale <= _fittedView(data, _size).scale * 1.05) {
-          setState(() => _zoomedView = null);
-        }
+        // Nearly the size at which everything fits: take exactly that.
+        final size = _view.scale / _fittedView(data, _size).scale;
+        if (size > 0.95 && size < 1.05) setState(() => _zoomedView = null);
       case _Drag.changeFloor:
         final speed = details.velocity.pixelsPerSecond.dx;
         final step = _slide.value < 0 ? 1 : -1;
@@ -729,7 +737,7 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
       _roomId = stored.id;
       _isNew = true;
       _naming = true;
-      _zoomedView = null;
+      _bringIntoView([stored]);
     });
   }
 
@@ -1035,16 +1043,19 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
     }
   }
 
-  /// Zoom out when [room] is not completely on the screen.
+  /// Show the whole plan when [room] is not completely on the screen.
   void _bringIntoView(List<Room> room) {
+    if (!_isVisible(room)) _showWholePlan();
+  }
+
+  bool _isVisible(List<Room> room) {
     final view = _zoomedView;
-    if (view == null) return;
+    if (view == null) return true;
     final screen = (Offset.zero & _size).inflate(1);
-    final visible = room.every((box) {
+    return room.every((box) {
       final rect = roomRect(view, box);
       return screen.contains(rect.topLeft) && screen.contains(rect.bottomRight);
     });
-    if (!visible) _showWholePlan();
   }
 
   /// Go on after the result, with the rooms that were skipped.

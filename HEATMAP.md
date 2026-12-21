@@ -29,7 +29,7 @@ A room is a box. Its walls fall on whole half meters. The sizes do not have to b
 
 **Floors:** a survey begins with one floor. More can be added above or below. Each has its own rooms and readings. Readings on one floor say nothing about another.
 
-One floor is on the screen at a time. The arrows next to its name go up and down, and so does a swipe over the name. A swipe over the plan does the same while the whole plan is visible. Zoomed in, a finger moves the plan. While a room is open to be changed, it does not change the floor. A tap on the name opens the list of all floors.
+One floor is on the screen at a time. The arrows next to its name go up and down, and so does a swipe over the name. A swipe over the plan does the same while the whole plan is visible. Two fingers zoom in and out, also further out than the whole plan to have space around it. Zoomed in, a finger moves the plan. While a room is open to be changed, it does not change the floor. A tap on the name opens the list of all floors.
 
 ## 2. Measuring a place
 
