@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../dashboard/presentation/widgets/connection_notices.dart';
@@ -89,7 +90,7 @@ class DiagnosticsScreen extends ConsumerWidget {
                             ? frequencyToBand(wifi!.frequency!)
                             : '--'),
                     congestion.when(
-                      data: (count) => _DiagRowWithStatus(
+                      data: (count) => _DiagRow(
                         'Congestion',
                         count == null
                             ? '--'
@@ -110,19 +111,19 @@ class DiagnosticsScreen extends ConsumerWidget {
           children: tick == null
               ? const [_DiagRow('Measuring...', '')]
               : [
-                  _DiagRowWithStatus(
+                  _DiagRow(
                     'Packet Loss',
                     packetLoss == null
                         ? '--'
                         : '${packetLoss.toStringAsFixed(1)}%',
                     _status(packetLoss, good: 1, warn: 5),
                   ),
-                  _DiagRowWithStatus(
+                  _DiagRow(
                     'Jitter',
                     _withUnit(ping?.jitter, 'ms', digits: 1),
                     _status(ping?.jitter, good: 5, warn: 20),
                   ),
-                  _DiagRowWithStatus(
+                  _DiagRow(
                     'Latency',
                     _withUnit(ping?.averageLatency, 'ms'),
                     _status(ping?.averageLatency, good: 50, warn: 100),
@@ -211,7 +212,9 @@ class _DiagCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            height: action == null ? null : 28,
+            height: action == null
+                ? null
+                : math.max(28, MediaQuery.textScalerOf(context).scale(12) * 1.5),
             child: Row(
               children: [
                 Expanded(
@@ -240,85 +243,54 @@ class _DiagCard extends StatelessWidget {
 class _DiagRow extends StatelessWidget {
   final String label;
   final String value;
-  const _DiagRow(this.label, this.value);
+
+  /// Shown as a dot in front of the value.
+  final _Status? status;
+  const _DiagRow(this.label, this.value, [this.status]);
 
   @override
   Widget build(BuildContext context) {
+    final status = this.status;
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 9),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: Color(0x0F000000))),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      // A value that does not fit next to its label goes below it.
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 16,
+        runSpacing: 2,
         children: [
           Text(
             label,
             style: TextStyle(
               fontSize: 13,
-              color: const Color(0xFF1A1A2E).withValues(alpha:0.55),
-            ),
-          ),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF1A1A2E),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-enum _Status { good, warn, bad, unknown }
-
-class _DiagRowWithStatus extends StatelessWidget {
-  final String label;
-  final String value;
-  final _Status status;
-  const _DiagRowWithStatus(this.label, this.value, this.status);
-
-  Color get _color => switch (status) {
-        _Status.good => const Color(0xFF00C853),
-        _Status.warn => const Color(0xFFFF9100),
-        _Status.bad => const Color(0xFFFF5252),
-        _Status.unknown => const Color(0xFFBDBDBD),
-      };
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 9),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Color(0x0F000000))),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              color: const Color(0xFF1A1A2E).withValues(alpha:0.55),
+              color: const Color(0xFF1A1A2E).withValues(alpha: 0.55),
             ),
           ),
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: _color),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF1A1A2E),
+              if (status != null) ...[
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle, color: status.color),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1A1A2E),
+                  ),
                 ),
               ),
             ],
@@ -327,6 +299,16 @@ class _DiagRowWithStatus extends StatelessWidget {
       ),
     );
   }
+}
+
+enum _Status {
+  good(Color(0xFF00C853)),
+  warn(Color(0xFFFF9100)),
+  bad(Color(0xFFFF5252)),
+  unknown(Color(0xFFBDBDBD));
+
+  final Color color;
+  const _Status(this.color);
 }
 
 class _DnsBar extends StatelessWidget {
@@ -342,58 +324,67 @@ class _DnsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
     final time = result.resolutionTimeMs;
     const maxMs = 100.0;
     final width = time == null ? 0.0 : (time / maxMs).clamp(0.05, 1.0);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 76,
+    Widget text(String text, double width, Color color, FontWeight weight,
+            Alignment alignment) =>
+        SizedBox(
+          width: width,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: alignment,
             child: Text(
-              result.hostname.replaceAll('.com', ''),
-              style: TextStyle(
-                fontSize: 12,
-                color: const Color(0xFF1A1A2E).withValues(alpha:0.55),
-              ),
+              text,
+              style: TextStyle(fontSize: 12, fontWeight: weight, color: color),
             ),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: Container(
-                height: 6,
-                color: const Color(0xFFF5F5F7),
-                child: FractionallySizedBox(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: width,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: _color,
-                      borderRadius: BorderRadius.circular(3),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: LayoutBuilder(
+        builder: (context, space) => Row(
+          children: [
+            text(
+              result.hostname.replaceAll('.com', ''),
+              math.min(scaler.scale(76), space.maxWidth * 0.4),
+              const Color(0xFF1A1A2E).withValues(alpha: 0.55),
+              FontWeight.w400,
+              Alignment.centerLeft,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: Container(
+                  height: 6,
+                  color: const Color(0xFFF5F5F7),
+                  child: FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: width,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: _color,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 46,
-            child: Text(
+            const SizedBox(width: 10),
+            text(
               time == null ? 'failed' : '${time.toStringAsFixed(0)}ms',
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: _color,
-              ),
+              math.min(scaler.scale(46), space.maxWidth * 0.3),
+              _color,
+              FontWeight.w700,
+              Alignment.centerRight,
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -4,6 +4,9 @@ import 'package:uuid/uuid.dart';
 import '../data/models/heatmap_session.dart';
 import '../providers/heatmap_providers.dart';
 import 'survey_screen.dart';
+import 'widgets/floor_list.dart';
+import 'widgets/name_dialogs.dart';
+import 'widgets/survey_parts.dart';
 
 /// Show a survey. One that was left empty is not kept.
 Future<void> _openSurvey(BuildContext context, WidgetRef ref, String id) async {
@@ -20,6 +23,32 @@ Future<void> _openSurvey(BuildContext context, WidgetRef ref, String id) async {
       (await db.getRooms(id)).isEmpty && (await db.getPoints(id)).isEmpty;
   if (isEmpty) await db.deleteSession(id);
   await sessions.load();
+}
+
+Future<void> _renameSurvey(
+  BuildContext context,
+  WidgetRef ref,
+  HeatmapSession session,
+) async {
+  final sessions = ref.read(heatmapSessionsProvider.notifier);
+  final name = await askName(context,
+      title: 'Name of the survey', current: session.name);
+  if (name != null) await sessions.renameSession(session.id, name);
+}
+
+Future<void> _deleteSurvey(
+  BuildContext context,
+  WidgetRef ref,
+  HeatmapSession session,
+) async {
+  final sessions = ref.read(heatmapSessionsProvider.notifier);
+  final sure = await choose<bool>(
+    context,
+    title: 'Delete "${session.name}"?',
+    text: 'This also deletes its floors, rooms and measurements.',
+    options: [('Cancel', false, false), ('Delete', true, true)],
+  );
+  if (sure == true) await sessions.deleteSession(session.id);
 }
 
 Future<void> _newSurvey(BuildContext context, WidgetRef ref) async {
@@ -81,35 +110,12 @@ class HeatmapTab extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 80),
             itemCount: sessions.length,
             itemBuilder: (context, i) {
-              final session = sessions[i];
+              final session = sessions[i].session;
               return _SessionCard(
-                session: session,
+                entry: sessions[i],
                 onTap: () => _openSurvey(context, ref, session.id),
-                onDelete: () async {
-                  final confirm = await showDialog<bool>(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: const Text('Delete survey?'),
-                      content: Text(
-                          'This will permanently delete "${session.name}" and all its measurement data.'),
-                      actions: [
-                        TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Cancel')),
-                        TextButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('Delete',
-                                style:
-                                    TextStyle(color: Color(0xFFFF5252)))),
-                      ],
-                    ),
-                  );
-                  if (confirm == true) {
-                    ref
-                        .read(heatmapSessionsProvider.notifier)
-                        .deleteSession(session.id);
-                  }
-                },
+                onRename: () => _renameSurvey(context, ref, session),
+                onDelete: () => _deleteSurvey(context, ref, session),
               );
             },
           ),
@@ -148,80 +154,95 @@ class HeatmapTab extends ConsumerWidget {
   }
 }
 
+/// How far a survey is, like "2 floors, 6 of 8 rooms measured".
+@visibleForTesting
+String surveyProgress(SurveyEntry entry) {
+  final (:session, :floors, :rooms, :measuredRooms) = entry;
+  if (rooms == 0) {
+    // Surveys from before version 1.1 have none.
+    return switch (session.pointCount) {
+      0 => 'No rooms yet',
+      1 => '1 place measured',
+      final places => '$places places measured',
+    };
+  }
+  final noun = rooms == 1 ? 'room' : 'rooms';
+  return '$floors ${floors == 1 ? 'floor' : 'floors'}, '
+      '${measuredRooms == rooms ? '' : '$measuredRooms of '}'
+      '$rooms $noun measured';
+}
+
 class _SessionCard extends StatelessWidget {
-  final HeatmapSession session;
+  final SurveyEntry entry;
   final VoidCallback onTap;
+  final VoidCallback onRename;
   final VoidCallback onDelete;
 
   const _SessionCard({
-    required this.session,
+    required this.entry,
     required this.onTap,
+    required this.onRename,
     required this.onDelete,
   });
 
   @override
   Widget build(BuildContext context) {
-    final date = session.createdAt;
-    final dateStr =
-        '${date.month}/${date.day}/${date.year} ${date.hour}:${date.minute.toString().padLeft(2, '0')}';
+    final session = entry.session;
+    final at = session.createdAt;
+    String two(int n) => n.toString().padLeft(2, '0');
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: const Color(0xFF1A1A2E).withValues(alpha: 0.06),
-          ),
+          side: BorderSide(
+              color: const Color(0xFF1A1A2E).withValues(alpha: 0.08)),
         ),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: const Color(0xFF0099FF).withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.grid_view_rounded,
-                  size: 20, color: Color(0xFF0099FF)),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    session.name,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF1A1A2E),
-                    ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 2, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        session.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          height: 1.3,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1A1A2E),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${at.year}-${two(at.month)}-${two(at.day)}\n'
+                        '${surveyProgress(entry)}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.4,
+                          color: quietInk,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '$dateStr · ${session.pointCount} '
-                    '${session.pointCount == 1 ? 'measurement' : 'measurements'}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: const Color(0xFF1A1A2E).withValues(alpha: 0.4),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                MoreMenu(
+                  tooltip: 'Change ${session.name}',
+                  onRename: onRename,
+                  onDelete: onDelete,
+                ),
+              ],
             ),
-            IconButton(
-              onPressed: onDelete,
-              tooltip: 'Delete survey',
-              icon: Icon(Icons.delete_outline_rounded,
-                  size: 20,
-                  color: const Color(0xFF1A1A2E).withValues(alpha: 0.4)),
-            ),
-          ],
+          ),
         ),
       ),
     );

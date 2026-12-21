@@ -19,10 +19,12 @@ class SurveyFloor {
         0 => 'Ground floor',
         -1 => 'Basement',
         < 0 => 'Basement ${-level}',
-        1 => '1st floor',
-        2 => '2nd floor',
-        3 => '3rd floor',
-        _ => '${level}th floor',
+        _ => '$level${_ending(level)} floor',
+      };
+
+  static String _ending(int number) => switch (number % 100) {
+        11 || 12 || 13 => 'th',
+        _ => switch (number % 10) { 1 => 'st', 2 => 'nd', 3 => 'rd', _ => 'th' },
       };
 
   Map<String, dynamic> toMap() =>

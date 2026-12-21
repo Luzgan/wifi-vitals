@@ -40,6 +40,29 @@ MapBounds? boundsOf({
   );
 }
 
+/// Whether all of [content] is in [bounds], [margin] meters away from the edge.
+bool isInside(MapBounds content, MapBounds bounds, {double margin = 0}) =>
+    content.left >= bounds.left + margin &&
+    content.right <= bounds.right - margin &&
+    content.bottom >= bounds.bottom + margin &&
+    content.top <= bounds.top - margin;
+
+/// [content] with free space around it, to draw the next room.
+MapBounds withSpaceToDraw(MapBounds content) {
+  const around = 2.0;
+  double missing(double from, double to, double wanted) =>
+      math.max(0, (wanted - (to - from)) / 2);
+  final left = content.left - around, right = content.right + around;
+  final bottom = content.bottom - around, top = content.top + around;
+  final moreX = missing(left, right, 10), moreY = missing(bottom, top, 12);
+  return (
+    left: left - moreX,
+    bottom: bottom - moreY,
+    right: right + moreX,
+    top: top + moreY,
+  );
+}
+
 /// Which part of the plan is on the canvas, and how large.
 class MapView {
   /// Pixels per meter.
@@ -50,20 +73,19 @@ class MapView {
 
   const MapView({required this.scale, required this.origin});
 
-  static const _minScale = 6.0;
   static const _maxScale = 160.0;
 
   /// Shown before anything is drawn: 10 m wide, enough for a few rooms.
   static const emptyPlan = (left: 0.0, bottom: 0.0, right: 10.0, top: 12.0);
 
-  /// Show all of [bounds] in the middle of [size].
-  factory MapView.fit(MapBounds bounds, Size size, {double margin = 24}) {
+  /// Show all of [bounds] in the middle of [size], however large it is.
+  factory MapView.fit(MapBounds bounds, Size size, {double margin = 16}) {
     final width = math.max(bounds.right - bounds.left, 1.0);
     final height = math.max(bounds.top - bounds.bottom, 1.0);
     final scale = math
         .min((size.width - 2 * margin) / width,
             (size.height - 2 * margin) / height)
-        .clamp(_minScale, 60.0);
+        .clamp(0.1, 60.0);
     return MapView(
       scale: scale,
       origin: Offset(
@@ -84,7 +106,10 @@ class MapView {
 
   /// Zoom by [factor], keeping the place under [focus] where it is.
   MapView zoomed(double factor, Offset focus) {
-    final next = (scale * factor).clamp(_minScale, _maxScale);
+    // A plan that only fits when it is smaller than 2 pixels per meter can
+    // stay that small.
+    final next =
+        math.min(math.max(scale * factor, math.min(scale, 2.0)), _maxScale);
     return MapView(
       scale: next,
       origin: focus + (origin - focus) * (next / scale),

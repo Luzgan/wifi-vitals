@@ -17,14 +17,15 @@ const changelog = <ChangelogEntry>[
     date: '2026-12-21',
     changes: [
       'Heatmap: draw your rooms and tap where you stand to measure',
+      'Heatmap: leads you from room to room and shows the weakest place',
       'Heatmap: as many floors as your home has',
       'Heatmap: colors fade where nothing was measured nearby',
       'Heatmap: places without WiFi are marked',
-      'Heatmap: shared pictures show all floors, a scale and a legend',
       'A WiFi without internet is shown as connected',
       'Packet loss is counted over 100 pings',
       'Correct names for WPA3 networks and WiFi standards',
       'Nothing is measured while the app is in the background',
+      'Long network names and large text fit on the screen',
     ],
   ),
   ChangelogEntry(

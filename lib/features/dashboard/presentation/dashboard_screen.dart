@@ -282,23 +282,31 @@ class _StabilityCollectingCard extends StatelessWidget {
             ),
           ),
           // Label — matches LiveMetricCard label row
-          Text(
-            'STABILITY',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF1A1A2E).withValues(alpha: 0.55),
-              letterSpacing: 1,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              'STABILITY',
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF1A1A2E).withValues(alpha: 0.55),
+                letterSpacing: 1,
+              ),
             ),
           ),
           const SizedBox(height: 5),
           // Hint text — same font size as value area (26px height)
           SizedBox(
             height: 26,
-            child: Align(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
                 hint,
+                maxLines: 1,
+                softWrap: false,
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -864,12 +872,17 @@ class _NetworkBadge extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            Text(
-              ssid,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: badgeColor,
+            // Diagnostics shows the whole name.
+            Flexible(
+              child: Text(
+                ssid,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: badgeColor,
+                ),
               ),
             ),
             if (band != null) ...[

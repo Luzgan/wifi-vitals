@@ -118,9 +118,8 @@ void showExplanationSheet({
             const SizedBox(height: 16),
             for (final item in items) ...[
               switch (item) {
-                ExplanationText(:final spans) => RichText(
-                    text: TextSpan(children: spans),
-                  ),
+                ExplanationText(:final spans) =>
+                  Text.rich(TextSpan(children: spans)),
                 ExplanationGauge() => _GaugeWidget(gauge: item),
               },
               const SizedBox(height: 12),
@@ -147,7 +146,7 @@ class _GaugeWidget extends StatelessWidget {
         children: [
           // Zone labels above track
           SizedBox(
-            height: 14,
+            height: MediaQuery.textScalerOf(context).scale(9) * 1.55,
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final totalWidth = constraints.maxWidth;
@@ -160,14 +159,16 @@ class _GaugeWidget extends StatelessWidget {
                       Positioned(
                         left: ((zone.start - gauge.min) / span) * totalWidth,
                         width: ((zone.end - zone.start) / span) * totalWidth,
-                        child: Text(
-                          zone.label,
-                          textAlign: TextAlign.center,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF1A1A2E).withValues(alpha: 0.4),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            zone.label,
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF1A1A2E)
+                                  .withValues(alpha: 0.4),
+                            ),
                           ),
                         ),
                       ),

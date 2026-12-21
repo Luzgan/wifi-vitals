@@ -14,9 +14,9 @@ Every metric card is tappable — shows a rich explanation popup with highlighte
 
 **Heatmap** — a map of the signal at home:
 - Draw rooms with a finger, on as many floors as needed
-- Stand somewhere, tap that place on the plan, wait 6 seconds
+- The app leads from room to room: stand somewhere, tap that place on the plan, wait 6 seconds. Measure as many places in a room as you like, and go on when you want
 - Colors spread from the measured places and fade out where nothing was measured nearby. Walls make a reading say less about the other side
-- Export as a picture with all floors, a scale and a legend
+- At the end it names the weakest place and the rooms without a reading
 - How it works, step by step: [HEATMAP.md](HEATMAP.md)
 
 **Diagnostics** — deeper network details:
@@ -154,7 +154,6 @@ Target device: Samsung Galaxy A36, Android 16 (API 36). Samsung Auto Blocker mus
 | `dart_ping` | ICMP latency measurement |
 | `freezed` | Immutable data models |
 | `sqflite` | Surveys on the phone |
-| `share_plus` | Sharing a survey as a picture |
 | `permission_handler` | Runtime permission requests |
 | `package_info_plus` | App version display |
 | `url_launcher` | Ko-fi link in About screen |
@@ -165,6 +164,6 @@ Target device: Samsung Galaxy A36, Android 16 (API 36). Samsung Auto Blocker mus
 flutter test
 ```
 
-The survey tests draw rooms and measure on the real screen, and store into a real SQLite database. The screen tests store pictures in `build/screens`.
+The survey tests draw rooms and measure on the real screen, and store into a real SQLite database. `test/extremes_test.dart` shows every screen with very long names, 9 floors, 30 rooms, a small phone, large text and a phone on its side. The screen tests store pictures in `build/screens`.
 
 GitHub Actions runs the analyzer, the tests and both builds on every push, with the Flutter version set in `.github/workflows/ci.yml`. Each run keeps the debug APK and the pictures for 14 days. A tag like `v1.1.0` builds the signed bundle and uploads it to Google Play as a draft for internal testing.

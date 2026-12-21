@@ -48,7 +48,14 @@ class FloorData {
       measuredOnlyInRooms: points
           .every((p) => rooms.any((room) => room.contains(p.x, p.y))),
       bounds: boundsOf(
-          rooms: rooms, points: points, walls: oldWalls, labels: labels),
+        rooms: rooms,
+        // Those in a room do not need more space than the room.
+        points: points
+            .where((p) => !rooms.any((room) => room.contains(p.x, p.y)))
+            .toList(),
+        walls: oldWalls,
+        labels: labels,
+      ),
     );
   }
 }

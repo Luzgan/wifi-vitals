@@ -1,4 +1,6 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../data/models/heatmap_point.dart';
@@ -11,6 +13,9 @@ import 'signal_color.dart';
 
 const mapInk = Color(0xFF1A1A2E);
 const mapBlue = Color(0xFF0099FF);
+
+/// How large the dot of a reading is. Smaller on a plan that is far away.
+double readingRadius(MapView view) => (view.scale * 0.24).clamp(3.5, 7.0);
 
 /// Paints one floor: rooms, colors, walls, readings and names.
 class FloorPainter extends CustomPainter {
@@ -32,6 +37,15 @@ class FloorPainter extends CustomPainter {
   final bool showGrid;
   final int? selectedPoint;
 
+  /// The room to measure in, marked with a blue line around it.
+  final List<Room> marked;
+
+  /// Whether [marked] is blue inside too, as long as it has no colors.
+  final bool fillMarked;
+
+  /// Size of the names, 1 is the normal one.
+  final double textScale;
+
   /// How strong the colors are where the signal is fully known.
   static const _opacity = 0.6;
 
@@ -46,6 +60,9 @@ class FloorPainter extends CustomPainter {
     this.colorsOnlyInRooms = false,
     this.showGrid = false,
     this.selectedPoint,
+    this.marked = const [],
+    this.fillMarked = false,
+    this.textScale = 1,
   });
 
   @override
@@ -87,23 +104,31 @@ class FloorPainter extends CustomPainter {
           view.toCanvas(wall.x2, wall.y2), wallPaint);
     }
 
+    if (fillMarked) {
+      for (final box in marked) {
+        canvas.drawRect(roomRect(view, box),
+            Paint()..color = mapBlue.withValues(alpha: 0.13));
+      }
+    }
+    final markPaint = Paint()
+      ..color = mapBlue
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.square;
+    for (final wall in wallsOf(marked)) {
+      canvas.drawLine(view.toCanvas(wall.x1, wall.y1),
+          view.toCanvas(wall.x2, wall.y2), markPaint);
+    }
+
     _paintNames(canvas);
 
+    final radius = readingRadius(view);
     for (final point in points) {
       final center = view.toCanvas(point.x, point.y);
       if (point.id != null && point.id == selectedPoint) {
-        canvas.drawCircle(
-            center, 15, Paint()..color = mapBlue.withValues(alpha: 0.25));
-        canvas.drawCircle(
-          center,
-          15,
-          Paint()
-            ..color = mapBlue
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2,
-        );
+        canvas.drawCircle(center, radius + (point.connected ? 4 : 6),
+            Paint()..color = mapBlue);
       }
-      drawReading(canvas, center, point, radius: 6);
+      drawReading(canvas, center, point, radius: radius);
     }
   }
 
@@ -125,42 +150,62 @@ class FloorPainter extends CustomPainter {
     }
   }
 
+  /// Write every name that has space in its room. One that does not fit, or
+  /// would cover a reading, is left out until the plan is larger.
   void _paintNames(Canvas canvas) {
     for (final boxes in joinRooms(rooms)) {
       final largest = boxes.reduce((a, b) => b.area > a.area ? b : a);
       if (largest.name.isEmpty) continue;
       final rect = roomRect(view, largest).deflate(6);
-      if (rect.width < 16 || rect.height < 14) continue;
-      _paintText(canvas, largest.name, rect.topLeft, maxWidth: rect.width);
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      final text = _text(largest.name)..layout(maxWidth: rect.width);
+      final at = _placeFor(text, rect);
+      if (at != null) text.paint(canvas, at);
+      text.dispose();
     }
     for (final label in labels) {
-      _paintText(canvas, label.name, view.toCanvas(label.x, label.y));
+      final text = _text(label.name)..layout();
+      text.paint(canvas, view.toCanvas(label.x, label.y));
+      text.dispose();
     }
   }
 
-  void _paintText(
-    Canvas canvas,
-    String text,
-    Offset at, {
-    double maxWidth = double.infinity,
-  }) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: const TextStyle(
-          fontFamily: appFontFamily,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: mapInk,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-      ellipsis: '...',
-    )..layout(maxWidth: maxWidth);
-    painter.paint(canvas, at);
-    painter.dispose();
+  /// Where [text] fits into [rect]: at the top, or else at the bottom.
+  Offset? _placeFor(TextPainter text, Rect rect) {
+    // The longest word has to fit, or it would be broken.
+    if (text.minIntrinsicWidth > rect.width || text.height > rect.height) {
+      return null;
+    }
+    final away = readingRadius(view) + 2;
+    for (final at in [
+      rect.topLeft,
+      rect.bottomLeft - Offset(0, text.height),
+    ]) {
+      final box = (at & text.size).inflate(away);
+      if (!points.any((p) => box.contains(view.toCanvas(p.x, p.y)))) return at;
+    }
+    return null;
   }
+
+  TextPainter _text(String text) => TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            fontFamily: appFontFamily,
+            fontSize: 13 * textScale,
+            height: 1.25,
+            fontWeight: FontWeight.w600,
+            color: mapInk,
+            // So that it can be read on every color.
+            shadows: const [
+              Shadow(color: Colors.white, blurRadius: 3),
+              Shadow(color: Colors.white, blurRadius: 3),
+              Shadow(color: Colors.white, blurRadius: 3),
+            ],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      );
 
   @override
   bool shouldRepaint(FloorPainter old) =>
@@ -173,7 +218,10 @@ class FloorPainter extends CustomPainter {
       old.colors != colors ||
       old.colorsOnlyInRooms != colorsOnlyInRooms ||
       old.showGrid != showGrid ||
-      old.selectedPoint != selectedPoint;
+      old.selectedPoint != selectedPoint ||
+      old.fillMarked != fillMarked ||
+      old.textScale != textScale ||
+      !listEquals(old.marked, marked);
 }
 
 Rect roomRect(MapView view, Room room) => Rect.fromPoints(
@@ -192,6 +240,13 @@ class FloorOverlayPainter extends CustomPainter {
   /// From 0 to 1.
   final double progress;
 
+  /// How many seconds are left.
+  final int secondsLeft;
+
+  /// Whether a box shows how to draw the first room.
+  final bool showExample;
+  final double textScale;
+
   static const handleRadius = 9.0;
 
   const FloorOverlayPainter({
@@ -200,7 +255,13 @@ class FloorOverlayPainter extends CustomPainter {
     this.handles = false,
     this.measuringAt,
     this.progress = 0,
+    this.secondsLeft = 0,
+    this.showExample = false,
+    this.textScale = 1,
   });
+
+  /// The box of the example, in meters.
+  static const _example = (left: 2.5, bottom: 4.0, right: 7.5, top: 8.0);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -240,28 +301,74 @@ class FloorOverlayPainter extends CustomPainter {
     final at = measuringAt;
     if (at != null) {
       final center = view.toCanvas(at.dx, at.dy);
-      const radius = 24.0;
-      canvas.drawCircle(center, radius, Paint()..color = Colors.white);
-      canvas.drawCircle(
-        center,
-        radius,
-        Paint()
-          ..color = mapBlue.withValues(alpha: 0.2)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 6,
+      const radius = 25.0;
+      final circle = Rect.fromCircle(center: center, radius: radius);
+      canvas.drawCircle(center, radius, Paint()..color = const Color(0xFFCFE6F8));
+      canvas.drawArc(circle, -math.pi / 2, 2 * math.pi * progress, true,
+          Paint()..color = mapBlue);
+      canvas.drawCircle(center, 17, Paint()..color = Colors.white);
+      _paintCentered(canvas, '$secondsLeft', center,
+          const TextStyle(fontSize: 16, color: mapInk));
+    }
+
+    if (showExample) {
+      final box = Rect.fromPoints(
+        view.toCanvas(_example.left, _example.top),
+        view.toCanvas(_example.right, _example.bottom),
       );
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: radius),
-        -3.14159 / 2,
-        2 * 3.14159 * progress,
-        false,
-        Paint()
-          ..color = mapBlue
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = 6,
+      _paintDashes(canvas, box);
+      _paintCentered(
+        canvas,
+        'Drag like this',
+        box.center,
+        TextStyle(fontSize: 15 * textScale, color: const Color(0xFF006BB3)),
+        within: Size(box.width - 12, box.height - 12),
       );
-      canvas.drawCircle(center, 6, Paint()..color = mapBlue);
+    }
+  }
+
+  static void _paintCentered(
+    Canvas canvas,
+    String text,
+    Offset center,
+    TextStyle style, {
+    Size within = Size.infinite,
+  }) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: style.copyWith(
+            fontFamily: appFontFamily, fontWeight: FontWeight.w700),
+      ),
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.center,
+    )..layout(maxWidth: math.max(within.width, 1));
+    // Broken words would not help anybody.
+    if (painter.minIntrinsicWidth <= within.width &&
+        painter.height <= within.height) {
+      painter.paint(
+          canvas, center - Offset(painter.width / 2, painter.height / 2));
+    }
+    painter.dispose();
+  }
+
+  static void _paintDashes(Canvas canvas, Rect box) {
+    const dash = 9.0, gap = 6.0;
+    final paint = Paint()
+      ..color = mapBlue
+      ..strokeWidth = 3;
+    for (final (from, to) in [
+      (box.topLeft, box.topRight),
+      (box.topRight, box.bottomRight),
+      (box.bottomRight, box.bottomLeft),
+      (box.bottomLeft, box.topLeft),
+    ]) {
+      final length = (to - from).distance;
+      final step = (to - from) / length;
+      for (var at = 0.0; at < length; at += dash + gap) {
+        canvas.drawLine(from + step * at,
+            from + step * math.min(at + dash, length), paint);
+      }
     }
   }
 
@@ -301,7 +408,10 @@ class FloorOverlayPainter extends CustomPainter {
       old.room != room ||
       old.handles != handles ||
       old.measuringAt != measuringAt ||
-      old.progress != progress;
+      old.progress != progress ||
+      old.secondsLeft != secondsLeft ||
+      old.showExample != showExample ||
+      old.textScale != textScale;
 }
 
 /// Size of a room as text, like "4 × 3.5 m".

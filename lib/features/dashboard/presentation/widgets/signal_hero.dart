@@ -160,28 +160,33 @@ class SignalHero extends StatelessWidget {
                       ),
                     ],
                   ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        rssiEstimated ? '~$rssi' : '$rssi',
-                        style: const TextStyle(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF1A1A2E),
-                          height: 1,
+                  padding: const EdgeInsets.all(8),
+                  // Large text gets as large as the circle allows.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          rssiEstimated ? '~$rssi' : '$rssi',
+                          style: const TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF1A1A2E),
+                            height: 1,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        rssiEstimated ? 'dBm est.' : 'dBm',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF1A1A2E).withValues(alpha:0.55),
+                        const SizedBox(height: 2),
+                        Text(
+                          rssiEstimated ? 'dBm est.' : 'dBm',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF1A1A2E).withValues(alpha:0.55),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],

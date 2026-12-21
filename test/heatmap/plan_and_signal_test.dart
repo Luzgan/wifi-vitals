@@ -94,18 +94,16 @@ void main() {
       ];
       expect(joinRooms(boxes).single, hasLength(3));
     });
-  });
 
-  test('rooms without a reading are named once', () {
-    final rooms = [
-      _room('Living room', 0, 0, 4, 4),
-      _room('Living room', 4, 0, 2, 2),
-      _room('Kitchen', 0, 4, 3, 3),
-      _room('', 3, 4, 3, 3),
-    ];
-    expect(roomsWithoutReading(rooms, []), ['Living room', 'Kitchen']);
-    expect(roomsWithoutReading(rooms, [_at(5, 1)]), ['Kitchen']);
-    expect(roomsWithoutReading(rooms, [_at(5, 1), _at(1, 5)]), isEmpty);
+    test('rooms keep the order in which they were begun', () {
+      final boxes = [
+        _room('Living room', 0, 0, 4, 4),
+        _room('Kitchen', 4, 0, 3, 4),
+        _room('Living room', 0, 4, 2, 2),
+      ];
+      expect(joinRooms(boxes).map((r) => r.first.name),
+          ['Living room', 'Kitchen']);
+    });
   });
 
   test('a taken room name is suggested with a number', () {
@@ -118,7 +116,7 @@ void main() {
   });
 
   test('floors have sensible names', () {
-    expect([-2, -1, 0, 1, 2, 3, 4].map(SurveyFloor.defaultName), [
+    expect([-2, -1, 0, 1, 2, 3, 4, 11, 22, 112].map(SurveyFloor.defaultName), [
       'Basement 2',
       'Basement',
       'Ground floor',
@@ -126,6 +124,9 @@ void main() {
       '2nd floor',
       '3rd floor',
       '4th floor',
+      '11th floor',
+      '22nd floor',
+      '112th floor',
     ]);
   });
 
@@ -227,7 +228,27 @@ void main() {
         expect(at.dx, inInclusiveRange(0, size.width));
         expect(at.dy, inInclusiveRange(0, size.height));
       }
-      expect(view.toCanvas(4, 5), const Offset(180, 250));
+      expect((view.toCanvas(4, 5) - const Offset(180, 250)).distance,
+          lessThan(1e-9));
+    });
+
+    test('shows everything of a very large building', () {
+      final view = MapView.fit(
+          (left: 0, bottom: 0, right: 300, top: 20), size);
+      expect(view.toCanvas(0, 0).dx, greaterThanOrEqualTo(0));
+      expect(view.toCanvas(300, 0).dx, lessThanOrEqualTo(size.width));
+      // Pinching out does not make it larger.
+      expect(view.zoomed(0.9, Offset.zero).scale, view.scale);
+    });
+
+    test('there is always space to draw the next room', () {
+      const small = (left: 1.0, bottom: 1.0, right: 4.0, top: 4.0);
+      final space = withSpaceToDraw(small);
+      expect(isInside(small, space, margin: 2), isTrue);
+      expect(space.right - space.left, 10);
+      expect(space.top - space.bottom, 12);
+      final large = withSpaceToDraw((left: 0, bottom: 0, right: 80, top: 2));
+      expect((large.left, large.right), (-2, 82));
     });
 
     test('up on the plan is up on the screen', () {

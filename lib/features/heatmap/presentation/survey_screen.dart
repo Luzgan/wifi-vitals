@@ -1,35 +1,35 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
+import '../../../core/utils/signal_utils.dart';
 import '../data/models/heatmap_point.dart';
 import '../data/models/room.dart';
 import '../data/models/survey_floor.dart';
 import '../data/services/floor_plan.dart';
 import '../data/services/spot_reading.dart';
+import '../data/services/survey_guide.dart';
 import '../providers/survey_controller.dart';
+import 'widgets/floor_list.dart';
 import 'widgets/floor_painter.dart';
 import 'widgets/map_view.dart';
 import 'widgets/name_dialogs.dart';
-import 'widgets/signal_color.dart';
 import 'widgets/signal_image.dart';
 import 'widgets/survey_floor_data.dart';
-import 'widgets/survey_image.dart';
 import 'widgets/survey_parts.dart';
 
-enum _Mode { draw, measure }
-
-/// What a finger does to a room.
-enum _Drag { create, move, resize }
+/// What a finger does on the plan.
+enum _Drag { createRoom, moveRoom, resizeRoom, changeFloor, moveView }
 
 /// A survey of one home: draw its floors and rooms, tap where you stand to
 /// measure, and see the signal spread from the measured places.
+///
+/// The panel at the bottom always says what to do next. It leads from room to
+/// room, but only the user decides when to go on.
 class SurveyScreen extends ConsumerStatefulWidget {
   final String sessionId;
   const SurveyScreen({super.key, required this.sessionId});
@@ -39,23 +39,55 @@ class SurveyScreen extends ConsumerStatefulWidget {
 }
 
 class _SurveyScreenState extends ConsumerState<SurveyScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   static const _smallestRoom = 1.0; // m
 
   /// How close a finger has to be, in pixels.
   static const _touch = 24.0;
 
-  /// Null until the survey is loaded.
-  _Mode? _mode;
+  /// The plan is never smaller than this, however long the text below it is.
+  static const _smallestPlan = 150.0;
 
-  /// Null means that it has to be fitted to what is drawn.
-  MapView? _view;
+  bool _loaded = false;
+  bool _drawing = false;
+
+  // ── What is on the canvas ──
+
+  /// Null while the whole plan is shown.
+  MapView? _zoomedView;
+
+  /// The part of the plan that "the whole plan" shows. It stays the same until
+  /// something does not fit, so that the plan does not jump.
+  MapBounds? _wholePlan;
+  MapView _view = const MapView(scale: 1, origin: Offset.zero);
   Size _size = Size.zero;
 
-  int? _roomId;
+  /// How far the plan is moved to the side while the floor changes, in pixels.
+  late final AnimationController _slide;
+
+  // ── Measuring ──
+
+  /// A box of the room the user is in. Null for the first one to measure.
+  int? _hereId;
+
+  /// Whether the last tap was outside of all rooms.
+  bool _outside = false;
+
+  /// The reading that was just taken or tapped.
   int? _pointId;
 
+  /// Readings taken since the survey was opened, to undo them.
+  final _taken = <int>[];
+
+  final _skippedRooms = <int>{};
+  final _skippedFloors = <int>{};
+
+  /// Whether the panel shows what the survey found out.
+  bool _finished = false;
+
   // ── Drawing ──
+
+  int? _roomId;
 
   /// Where the last finger went down. A drag is only recognized after some
   /// way, but a room has to begin where the finger touched.
@@ -64,7 +96,6 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
   Offset _dragFrom = Offset.zero; // on the plan
   Room? _dragRoom; // how the room looks right now
   Room? _roomBefore;
-
   double _lastZoom = 1;
 
   // ── The floor on the screen ──
@@ -80,12 +111,14 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
   @override
   void initState() {
     super.initState();
+    _slide = AnimationController.unbounded(vsync: this, value: 0);
     WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _slide.dispose();
     super.dispose();
   }
 
@@ -116,6 +149,23 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
     });
   }
 
+  SurveyGuide _guide(SurveyState survey) => SurveyGuide.of(
+        floors: survey.floors,
+        boxes: survey.rooms,
+        points: survey.points,
+        floor: survey.floor,
+        hereId: _hereId,
+        outside: _outside,
+        skippedRooms: _skippedRooms,
+        skippedFloors: _skippedFloors,
+      );
+
+  SurveyResult _result(SurveyState survey) => SurveyResult.of(
+        floors: survey.floors,
+        boxes: survey.rooms,
+        points: survey.points,
+      );
+
   @override
   Widget build(BuildContext context) {
     final survey = ref.watch(surveyProvider(widget.sessionId));
@@ -128,10 +178,23 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
         body: const Center(child: Text('This survey does not exist')),
       );
     }
+    if (!_loaded) {
+      _loaded = true;
+      _drawing = survey.rooms.isEmpty && survey.points.isEmpty;
+      _finished = _result(survey).isComplete;
+    }
 
-    final mode = _mode ??= survey.rooms.isEmpty && survey.points.isEmpty
-        ? _Mode.draw
-        : _Mode.measure;
+    final data = _dataOf(survey);
+    final guide = _guide(survey);
+    final floor = _floorOf(survey);
+    final plan = ColoredBox(
+      color: const Color(0xFFF0F1F5),
+      child: ClipRect(child: _buildPlan(survey, data, guide)),
+    );
+    final panel = _drawing
+        ? _buildDrawPanel(survey)
+        : _buildMeasurePanel(survey, data, guide);
+
     return Scaffold(
       backgroundColor: Colors.white,
       // The keyboard covers the plan instead of squeezing it.
@@ -140,20 +203,45 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
         child: Column(
           children: [
             _buildHeader(survey),
-            FloorTabs(
-              floors: survey.floors,
-              selected: survey.floor,
-              onSelected: _showFloor,
-              onEdit: _changeFloor,
-              onAdd: _addFloor,
+            SurveyTabs(drawing: _drawing, onChanged: _setDrawing),
+            FloorBar(
+              name: floor.name,
+              number: survey.floors.indexOf(floor) + 1,
+              count: survey.floors.length,
+              onStep: _stepFloor,
+              onOpenList: _openFloorList,
             ),
             Expanded(
-              child: ColoredBox(
-                color: const Color(0xFFF0F1F5),
-                child: ClipRect(child: _buildMap(survey, mode)),
-              ),
+              child: LayoutBuilder(builder: (context, space) {
+                // A phone on its side has space for the text next to the plan.
+                if (space.maxWidth > 560 &&
+                    space.maxWidth > space.maxHeight * 1.3) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: plan),
+                      SizedBox(
+                        width: math.min(space.maxWidth * 0.42, 420),
+                        child: panel,
+                      ),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: plan),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: math.max(space.maxHeight - _smallestPlan,
+                            space.maxHeight / 2),
+                      ),
+                      child: panel,
+                    ),
+                  ],
+                );
+              }),
             ),
-            _buildPanel(survey, mode),
           ],
         ),
       ),
@@ -166,66 +254,77 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
         IconButton(
           onPressed: () => Navigator.pop(context),
           tooltip: 'Back',
+          constraints: const BoxConstraints.tightFor(width: 52, height: 52),
           icon: const Icon(Icons.arrow_back_rounded, color: mapInk),
         ),
         Expanded(
-          child: GestureDetector(
-            onTap: _rename,
-            behavior: HitTestBehavior.opaque,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      survey.session!.name,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: mapInk,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(Icons.edit_rounded,
-                      size: 14, color: mapInk.withValues(alpha: 0.3)),
-                ],
-              ),
+          child: Text(
+            survey.session!.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: mapInk,
             ),
           ),
         ),
-        IconButton(
-          onPressed: () => setState(() => _view = null),
-          tooltip: 'Show everything',
-          icon: Icon(Icons.fit_screen_rounded,
-              size: 22, color: mapInk.withValues(alpha: 0.5)),
-        ),
-        IconButton(
-          onPressed: survey.rooms.isEmpty && survey.points.isEmpty
-              ? null
-              : () => _share(survey),
-          tooltip: 'Share as a picture',
-          icon: const Icon(Icons.share_rounded, size: 20),
-          color: mapInk.withValues(alpha: 0.5),
-        ),
+        const SizedBox(width: 16),
       ],
     );
   }
 
-  // ── Map ──
+  /// Go to the other tab, and forget what was selected on this one.
+  void _setDrawing(bool drawing) {
+    _survey.cancelMeasuring();
+    setState(() {
+      _drawing = drawing;
+      _roomId = null;
+      _pointId = null;
+      _hereId = null;
+      _outside = false;
+      _finished = !drawing && _result(_state).isComplete;
+      _showWholePlan();
+    });
+  }
 
-  Widget _buildMap(SurveyState survey, _Mode mode) {
-    final data = _dataOf(survey);
+  // ── Plan ──
+
+  void _showWholePlan() {
+    _zoomedView = null;
+    _wholePlan = null;
+  }
+
+  /// The view that shows the whole plan.
+  MapView _fittedView(FloorData data, Size size) {
+    final content = data.bounds;
+    final known = _wholePlan;
+    if (known == null ||
+        content != null &&
+            !isInside(content, known, margin: _drawing ? 1 : 0)) {
+      _wholePlan = content == null
+          ? MapView.emptyPlan
+          : _drawing
+              ? withSpaceToDraw(content)
+              : content;
+    }
+    return MapView.fit(_wholePlan!, size);
+  }
+
+  Widget _buildPlan(SurveyState survey, FloorData data, SurveyGuide guide) {
+    final textScale =
+        math.min(MediaQuery.textScalerOf(context).scale(13) / 13, 1.4);
     return LayoutBuilder(builder: (context, constraints) {
-      if (_size != constraints.biggest) {
-        _size = constraints.biggest;
-        _view = null;
+      final size = constraints.biggest;
+      if (_size != size) {
+        // What was in the middle stays there.
+        _zoomedView = _zoomedView
+            ?.moved(size.center(Offset.zero) - _size.center(Offset.zero));
+        _size = size;
       }
-      final view =
-          _view ??= MapView.fit(data.bounds ?? MapView.emptyPlan, _size);
+      final view = _view = _zoomedView ?? _fittedView(data, size);
 
-      final selected = mode == _Mode.draw
+      final selected = _drawing
           ? data.rooms.where((r) => r.id == _roomId).firstOrNull
           : null;
       // A room that is being changed is drawn by the overlay only.
@@ -234,116 +333,167 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
           ? data.rooms
           : data.rooms.where((r) => r.id != before.id).toList();
       final measuring = survey.measuring;
+      final left = measuring == null
+          ? Duration.zero
+          : SpotReading.total - measuring.elapsed;
 
       return Listener(
         onPointerDown: (event) => _touchedAt = event.localPosition,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapUp: (details) => _onTap(details.localPosition, data, mode),
-          onScaleStart: (details) => _onScaleStart(details, data, mode),
+          onTapUp: (details) => _onTap(details.localPosition, data),
+          onScaleStart: (details) => _onScaleStart(details, data),
           onScaleUpdate: _onScaleUpdate,
-          onScaleEnd: _onScaleEnd,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              RepaintBoundary(
-                child: CustomPaint(
-                  painter: FloorPainter(
-                    view: view,
-                    rooms: rooms,
-                    walls: before == null ? data.walls : wallsOf(rooms),
-                    labels: data.labels,
-                    points: data.points,
-                    signal: (_colorsFor ?? data).signal,
-                    colors: _colors,
-                    colorsOnlyInRooms: data.measuredOnlyInRooms,
-                    showGrid: mode == _Mode.draw,
-                    selectedPoint: _pointId,
+          onScaleEnd: (details) => _onScaleEnd(details, data),
+          child: AnimatedBuilder(
+            animation: _slide,
+            builder: (context, child) => Opacity(
+              opacity: (1 - _slide.value.abs() / size.width).clamp(0.0, 1.0),
+              child: Transform.translate(
+                offset: Offset(_slide.value, 0),
+                child: child,
+              ),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                RepaintBoundary(
+                  child: CustomPaint(
+                    painter: FloorPainter(
+                      view: view,
+                      rooms: rooms,
+                      walls: before == null ? data.walls : wallsOf(rooms),
+                      labels: data.labels,
+                      points: data.points,
+                      signal: (_colorsFor ?? data).signal,
+                      colors: _colors,
+                      colorsOnlyInRooms: data.measuredOnlyInRooms,
+                      showGrid: _drawing,
+                      selectedPoint: _pointId,
+                      marked: _drawing || _finished
+                          ? const []
+                          : guide.here ?? const [],
+                      fillMarked: guide.readings == 0,
+                      textScale: textScale,
+                    ),
                   ),
                 ),
-              ),
-              CustomPaint(
-                painter: FloorOverlayPainter(
-                  view: view,
-                  room: _dragRoom ?? selected,
-                  handles: _dragRoom == null,
-                  measuringAt: measuring == null
-                      ? null
-                      : Offset(measuring.x, measuring.y),
-                  progress: measuring == null
-                      ? 0
-                      : measuring.elapsed.inMilliseconds /
-                          SpotReading.total.inMilliseconds,
+                CustomPaint(
+                  painter: FloorOverlayPainter(
+                    view: view,
+                    room: _dragRoom ?? selected,
+                    handles: _dragRoom == null,
+                    measuringAt: measuring == null
+                        ? null
+                        : Offset(measuring.x, measuring.y),
+                    progress: measuring == null
+                        ? 0
+                        : measuring.elapsed.inMilliseconds /
+                            SpotReading.total.inMilliseconds,
+                    secondsLeft: (left.inMilliseconds / 1000).ceil(),
+                    showExample:
+                        _drawing && data.bounds == null && _drag == null,
+                    textScale: textScale,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
     });
   }
 
-  void _onTap(Offset at, FloorData data, _Mode mode) {
-    final view = _view!;
-    final place = view.toPlan(at);
+  /// The smallest room at [place], so that one drawn inside another can be
+  /// reached.
+  Room? _roomAt(FloorData data, Offset place) {
+    final under = data.rooms
+        .where((r) => r.contains(place.dx, place.dy))
+        .toList()
+      ..sort((a, b) => a.area.compareTo(b.area));
+    return under.firstOrNull;
+  }
 
-    if (mode == _Mode.draw) {
-      // The smallest room under the finger, so that one drawn inside another
-      // can be reached.
-      final under = data.rooms
-          .where((r) => r.contains(place.dx, place.dy))
-          .toList()
-        ..sort((a, b) => a.area.compareTo(b.area));
-      setState(() => _roomId = under.firstOrNull?.id);
+  void _onTap(Offset at, FloorData data) {
+    final place = _view.toPlan(at);
+    if (_drawing) {
+      setState(() => _roomId = _roomAt(data, place)?.id);
       return;
     }
+    // Without anything on the plan, nobody can say where they are.
+    if (data.bounds == null) return;
 
-    int? closest;
-    var distance = _touch;
+    HeatmapPoint? closest;
+    // On a plan that is far away, a place next to a reading is still another
+    // place.
+    var distance = (_view.scale * 0.6).clamp(10.0, _touch);
     for (final point in data.points) {
-      final d = (view.toCanvas(point.x, point.y) - at).distance;
+      final d = (_view.toCanvas(point.x, point.y) - at).distance;
       if (d < distance) {
-        closest = point.id;
+        closest = point;
         distance = d;
       }
     }
-    if (closest != null) {
-      _survey.cancelMeasuring();
-      setState(() => _pointId = closest == _pointId ? null : closest);
-    } else {
-      _measure(place);
+    if (closest == null) {
+      _measure(place, data);
+      return;
     }
+    _survey.cancelMeasuring();
+    setState(() {
+      _pointId = closest!.id;
+      _goTo(_roomAt(data, Offset(closest.x, closest.y)));
+    });
   }
 
-  Future<void> _measure(Offset place) async {
-    setState(() => _pointId = null);
+  /// The user is in [room], or outside of all rooms.
+  void _goTo(Room? room) {
+    _hereId = room?.id;
+    _outside = room == null && _state.roomsOn(_state.floor).isNotEmpty;
+    _finished = false;
+  }
+
+  Future<void> _measure(Offset place, FloorData data) async {
+    setState(() {
+      _pointId = null;
+      _goTo(_roomAt(data, place));
+    });
     unawaited(HapticFeedback.selectionClick());
     final point = await _survey.measure(place.dx, place.dy);
     if (point == null || !mounted) return;
     // Can be felt without looking at the screen.
     unawaited(HapticFeedback.heavyImpact());
-    setState(() => _pointId = point.id);
+    setState(() {
+      _pointId = point.id;
+      _taken.add(point.id!);
+    });
   }
 
-  void _onScaleStart(ScaleStartDetails details, FloorData data, _Mode mode) {
+  void _onScaleStart(ScaleStartDetails details, FloorData data) {
     _lastZoom = 1;
-    if (mode != _Mode.draw || details.pointerCount > 1) return;
+    if (details.pointerCount > 1) {
+      _drag = _Drag.moveView;
+      return;
+    }
+    if (!_drawing) {
+      _drag = _zoomedView == null ? _Drag.changeFloor : _Drag.moveView;
+      return;
+    }
 
-    final from = _view!.toPlan(_touchedAt);
+    final from = _view.toPlan(_touchedAt);
     final room = data.rooms.where((r) => r.id == _roomId).firstOrNull;
     final fixedCorner = room == null ? null : _cornerAcross(room, from);
 
     setState(() {
       if (room != null && fixedCorner != null) {
-        _drag = _Drag.resize;
+        _drag = _Drag.resizeRoom;
         _dragFrom = fixedCorner;
         _dragRoom = _roomBefore = room;
       } else if (room != null && room.contains(from.dx, from.dy)) {
-        _drag = _Drag.move;
+        _drag = _Drag.moveRoom;
         _dragFrom = from;
         _dragRoom = _roomBefore = room;
       } else {
-        _drag = _Drag.create;
+        _drag = _Drag.createRoom;
         _dragFrom = Offset(_snap(from.dx), _snap(from.dy));
       }
     });
@@ -351,7 +501,7 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
 
   /// When [place] is on a corner of [room], the corner across from it.
   Offset? _cornerAcross(Room room, Offset place) {
-    final reach = _touch / _view!.scale;
+    final reach = _touch / _view.scale;
     for (final (x, acrossX) in [
       (room.left, room.right),
       (room.right, room.left),
@@ -369,25 +519,34 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
   }
 
   void _onScaleUpdate(ScaleUpdateDetails details) {
-    if (_drag == null) {
-      final factor = details.scale / _lastZoom;
-      _lastZoom = details.scale;
-      setState(() => _view = _view!
-          .moved(details.focalPointDelta)
-          .zoomed(factor, details.localFocalPoint));
-      return;
+    switch (_drag) {
+      case null:
+        break;
+      case _Drag.moveView:
+        final factor = details.scale / _lastZoom;
+        _lastZoom = details.scale;
+        setState(() => _zoomedView = _view
+            .moved(details.focalPointDelta)
+            .zoomed(factor, details.localFocalPoint));
+      case _Drag.changeFloor:
+        final by = details.focalPointDelta.dx;
+        // Where there is no floor, the plan hardly moves.
+        final stuck = _neighbor(_slide.value + by < 0 ? 1 : -1) == null;
+        _slide.value += stuck ? by * 0.2 : by;
+      case _Drag.moveRoom:
+        final to = _view.toPlan(details.localFocalPoint);
+        final before = _roomBefore!;
+        setState(() => _dragRoom = before.copyWith(
+              left: _snap(before.left + to.dx - _dragFrom.dx),
+              bottom: _snap(before.bottom + to.dy - _dragFrom.dy),
+            ));
+      case _Drag.createRoom || _Drag.resizeRoom:
+        _stretchRoom(_view.toPlan(details.localFocalPoint));
     }
+  }
 
-    final to = _view!.toPlan(details.localFocalPoint);
+  void _stretchRoom(Offset to) {
     final before = _roomBefore;
-    if (_drag == _Drag.move) {
-      setState(() => _dragRoom = before!.copyWith(
-            left: _snap(before.left + to.dx - _dragFrom.dx),
-            bottom: _snap(before.bottom + to.dy - _dragFrom.dy),
-          ));
-      return;
-    }
-
     final box = Room.between(
       _dragFrom.dx,
       _dragFrom.dy,
@@ -409,22 +568,40 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
     }
   }
 
-  void _onScaleEnd(ScaleEndDetails details) {
+  void _onScaleEnd(ScaleEndDetails details, FloorData data) {
     final drag = _drag;
-    if (drag == null) return;
     final room = _dragRoom;
+    // Another finger came down: the user wants to zoom.
+    final goesOn = details.pointerCount > 0;
     setState(() {
       _drag = null;
       _dragRoom = null;
       _roomBefore = null;
     });
-    // Another finger came down: the user wants to zoom, not to draw.
-    if (details.pointerCount > 0 || room == null) return;
 
-    if (drag == _Drag.create) {
-      _createRoom(room);
-    } else {
-      _survey.updateRoom(room);
+    switch (drag) {
+      case null:
+        break;
+      case _Drag.moveView:
+        // Zoomed out again: from here on, a finger changes the floor.
+        if (!_drawing &&
+            _view.scale <= _fittedView(data, _size).scale * 1.05) {
+          setState(() => _zoomedView = null);
+        }
+      case _Drag.changeFloor:
+        final speed = details.velocity.pixelsPerSecond.dx;
+        final step = _slide.value < 0 ? 1 : -1;
+        final far = _slide.value.abs() > 70 ||
+            speed.abs() > 400 && speed.sign == _slide.value.sign;
+        if (!goesOn && far && _neighbor(step) != null) {
+          _stepFloor(step);
+        } else {
+          _slideBack();
+        }
+      case _Drag.createRoom:
+        if (!goesOn && room != null) _createRoom(room);
+      case _Drag.moveRoom || _Drag.resizeRoom:
+        if (!goesOn && room != null) _survey.updateRoom(room);
     }
   }
 
@@ -457,50 +634,91 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
 
   // ── Floors ──
 
-  void _forgetSelection() {
-    _roomId = null;
-    _pointId = null;
-    _colors = null;
-    _colorsFor = null;
+  SurveyFloor _floorOf(SurveyState survey) =>
+      survey.floors.firstWhere((f) => f.level == survey.floor);
+
+  /// The floor above (1) or below (-1). Null when there is none.
+  SurveyFloor? _neighbor(int step) {
+    final survey = _state;
+    final index = survey.floors.indexOf(_floorOf(survey)) + step;
+    return index < 0 || index >= survey.floors.length
+        ? null
+        : survey.floors[index];
+  }
+
+  void _stepFloor(int step) {
+    final floor = _neighbor(step);
+    if (floor != null) _showFloor(floor);
   }
 
   void _showFloor(SurveyFloor floor) {
+    final before = _state.floor;
+    if (floor.level == before) return;
     _survey.showFloor(floor.level);
-    setState(_forgetSelection);
+    setState(_forgetFloor);
+    // The next one comes in from the side of its arrow.
+    _slide.value = _size.width * (floor.level > before ? 0.5 : -0.5);
+    _slideBack();
   }
 
-  Future<void> _addFloor() async {
-    final above = await choose<bool>(
-      context,
-      title: 'Add a floor',
-      text: 'Is it above or below the floors you have?',
-      options: [('Below', false, false), ('Above', true, false)],
-    );
-    if (above == null || !mounted) return;
-    await _survey.addFloor(above: above);
-    if (!mounted) return;
-    setState(() {
-      _forgetSelection();
-      _mode = _Mode.draw;
-    });
-  }
-
-  Future<void> _changeFloor(SurveyFloor floor) async {
-    final delete = _state.floors.length < 2
-        ? false
-        : await choose<bool>(
-            context,
-            title: floor.name,
-            options: [('Delete', true, true), ('Rename', false, false)],
-          );
-    if (delete == null || !mounted) return;
-    if (!delete) {
-      final name = await askName(context,
-          title: 'Name of the floor', current: floor.name);
-      if (name != null) await _survey.renameFloor(floor.level, name);
-      return;
+  /// Bring the plan back to its place.
+  void _slideBack() {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _slide.value = 0;
+    } else {
+      _slide.animateTo(0,
+          duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
     }
+  }
 
+  void _forgetFloor() {
+    _roomId = null;
+    _pointId = null;
+    _hereId = null;
+    _outside = false;
+    _colors = null;
+    _colorsFor = null;
+    _showWholePlan();
+  }
+
+  Future<void> _openFloorList() async {
+    _survey.cancelMeasuring();
+    final survey = _state;
+    final choice = await showFloorList(
+      context,
+      floors: survey.floors,
+      selected: survey.floor,
+      boxes: survey.rooms,
+      points: survey.points,
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case null:
+        break;
+      case ShowFloor(:final floor):
+        _showFloor(floor);
+      case RenameFloor(:final floor):
+        await _renameFloor(floor);
+      case DeleteFloor(:final floor):
+        await _deleteFloor(floor);
+      case AddFloor(:final above):
+        await _survey.addFloor(above: above);
+        if (!mounted) return;
+        setState(() {
+          _forgetFloor();
+          _drawing = true;
+          _finished = false;
+        });
+    }
+  }
+
+  Future<void> _renameFloor(SurveyFloor floor) async {
+    final name =
+        await askName(context, title: 'Name of the floor', current: floor.name);
+    if (name != null) await _survey.renameFloor(floor.level, name);
+  }
+
+  Future<void> _deleteFloor(SurveyFloor floor) async {
     final rooms = joinRooms(_state.roomsOn(floor.level)).length;
     final points = _state.pointsOn(floor.level).length;
     final sure = await choose<bool>(
@@ -512,152 +730,229 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
     );
     if (sure != true) return;
     await _survey.deleteFloor(floor.level);
-    if (mounted) setState(_forgetSelection);
+    if (mounted) setState(_forgetFloor);
   }
 
-  // ── Panel below the map ──
+  // ── Panel ──
 
-  Widget _buildPanel(SurveyState survey, _Mode mode) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Column(
-        children: [
-          // Fixed, so that the map keeps its size whatever is shown here.
-          SizedBox(
-            height: 76,
-            child: mode == _Mode.draw
-                ? _buildDrawTools(survey)
-                : _buildMeasureTools(survey),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: ModeButton(
-                  label: 'Draw rooms',
-                  icon: Icons.dashboard_customize_outlined,
-                  selected: mode == _Mode.draw,
-                  onTap: () => _setMode(_Mode.draw),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: ModeButton(
-                  label: 'Measure',
-                  icon: Icons.wifi_find_rounded,
-                  selected: mode == _Mode.measure,
-                  onTap: () => _setMode(_Mode.measure),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _setMode(_Mode mode) {
-    _survey.cancelMeasuring();
-    setState(() {
-      _mode = mode;
-      _roomId = null;
-      _pointId = null;
-    });
-  }
-
-  Widget _buildDrawTools(SurveyState survey) {
+  Widget _buildDrawPanel(SurveyState survey) {
     final rooms = survey.roomsOn(survey.floor);
     final room = rooms.where((r) => r.id == _roomId).firstOrNull;
     if (room != null) {
-      return PanelSelection(
-        title: room.name.isEmpty ? 'Room' : room.name,
-        detail: roomSize(room),
+      return GuidePanel(
+        title: _nameOf(room),
+        count: roomSize(room),
+        text: 'Drag the room to move it, or a corner to change its size.',
         actions: [
-          ('Name', () => _nameRoom(room), false),
-          ('Delete', () => _deleteRoom(room), true),
+          GuideAction('Name', () => _nameRoom(room)),
+          GuideAction('Delete', () => _deleteRoom(room)),
         ],
       );
     }
-    return rooms.isEmpty
-        ? const PanelHint(
-            'Draw your first room',
-            'Drag from one corner to the other. One square is 1 meter. '
-                'It does not have to be exact.',
-          )
-        : const PanelHint(
-            'Drag to draw the next room',
-            'Tap a room to move, resize or name it. Zoom with two fingers.',
-          );
-  }
-
-  Widget _buildMeasureTools(SurveyState survey) {
-    final measuring = survey.measuring;
-    if (measuring != null) {
-      final left = SpotReading.total - measuring.elapsed;
-      return PanelSelection(
-        title: 'Stay on this spot',
-        detail: '${(left.inMilliseconds / 1000).ceil()} s',
-        actions: [('Cancel', _survey.cancelMeasuring, true)],
+    if (rooms.isEmpty) {
+      return const GuidePanel(
+        title: 'Draw your first room',
+        text: 'Put your finger on one corner and drag to the opposite one. '
+            'It does not have to be exact.',
       );
     }
-
-    final points = survey.pointsOn(survey.floor);
-    final point = points.where((p) => p.id == _pointId).firstOrNull;
-    if (point != null) {
-      return PanelSelection(
-        title: point.connected ? '${point.rssi} dBm' : 'No WiFi',
-        color: pointColor(point),
-        actions: [
-          ('Measure again', () => _measureAgain(point), false),
-          ('Delete', () => _survey.deletePoint(point.id!), true),
-        ],
-      );
-    }
-
-    if (points.isEmpty) {
-      return const PanelHint(
-        'Tap where you stand',
-        'Then stay there for 6 seconds. The phone vibrates when it is done.',
-      );
-    }
-    final missing = roomsWithoutReading(survey.roomsOn(survey.floor), points);
-    return PanelLegend(
-      missing.isEmpty
-          ? 'Tap where you stand. Faded areas need a measurement.'
-          : 'Not measured yet: ${missing.join(', ')}',
+    return GuidePanel(
+      title: 'Draw the next room',
+      text: 'Tap a room to change it. All rooms there? Then go on.',
+      actions: [
+        GuideAction('Start measuring', () => _setDrawing(false), main: true),
+      ],
     );
   }
 
-  void _measureAgain(HeatmapPoint point) {
-    _survey.deletePoint(point.id!);
-    _measure(Offset(point.x, point.y));
+  Widget _buildMeasurePanel(
+    SurveyState survey,
+    FloorData data,
+    SurveyGuide guide,
+  ) {
+    final measuring = survey.measuring != null;
+    if (_finished && !measuring) return _buildResultPanel(survey);
+
+    final here = guide.here;
+    final title = here != null
+        ? _nameOf(here.first)
+        : _outside
+            ? 'Outside the rooms'
+            : 'This floor has no rooms yet';
+    final count =
+        here == null ? null : 'Room ${guide.number} of ${guide.rooms.length}';
+    if (measuring) {
+      return GuidePanel(
+        title: title,
+        count: count,
+        text: 'Stay where you are. The phone vibrates when it is done.',
+        actions: [GuideAction('Cancel', _survey.cancelMeasuring)],
+      );
+    }
+
+    final point = data.points.where((p) => p.id == _pointId).firstOrNull;
+    return GuidePanel(
+      title: title,
+      count: count,
+      text: [
+        if (point != null) '${_valueOf(point)}.',
+        _hint(data, guide),
+      ].join(' '),
+      actions: [
+        if (guide.rooms.isEmpty)
+          GuideAction('Draw rooms', () => _setDrawing(true), main: true)
+        else
+          _goOn(guide),
+        if (point != null)
+          _taken.lastOrNull == point.id
+              ? GuideAction('Undo', _undo)
+              : GuideAction('Delete', () => _deletePoint(point)),
+      ],
+    );
   }
 
-  // ── Survey ──
-
-  Future<void> _rename() async {
-    final name = await askName(context,
-        title: 'Name of the survey', current: _state.session!.name);
-    if (name != null) await _survey.rename(name);
+  String _hint(FloorData data, SurveyGuide guide) {
+    final here = guide.here;
+    if (here == null) {
+      if (_outside) return 'Tap in a room to measure there.';
+      return data.bounds == null
+          ? 'Draw them first, then come back to measure.'
+          : 'Tap where you stand to measure, or draw the rooms first.';
+    }
+    if (guide.readings == 0) {
+      return 'Stand anywhere in this room, then tap that place on the plan.';
+    }
+    return isCovered(here, data.signal)
+        ? 'This room is covered. You can still tap more places.'
+        : 'Tap more places in this room, best where it is still pale.';
   }
 
-  Future<void> _share(SurveyState survey) async {
-    try {
-      final image = await renderSurveyImage(survey);
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      image.dispose();
-      if (bytes == null) return;
+  Widget _buildResultPanel(SurveyState survey) {
+    final result = _result(survey);
+    final missing = result.missing;
+    final weakest = result.weakest;
+    final where = result.weakestRoom;
+    final place = [
+      where == null ? 'outside the rooms' : _nameOf(where),
+      if (survey.floors.length > 1) ?result.weakestFloor?.name,
+      if (weakest != null)
+        weakest.connected ? '${weakest.rssi} dBm' : 'no WiFi',
+    ].join(', ');
+    return GuidePanel(
+      title: 'Your home is measured',
+      text: [
+        if (weakest != null) 'Weakest place: $place.',
+        if (missing.length == 1)
+          'Not measured: ${_nameOf(missing.first.first)}.'
+        else if (missing.isNotEmpty)
+          'Not measured: ${_nameOf(missing.first.first)} and '
+              '${missing.length - 1} more.',
+      ].join(' '),
+      actions: [GuideAction('Measure more', _measureMore)],
+    );
+  }
 
-      final folder = await getTemporaryDirectory();
-      final now = DateTime.now().millisecondsSinceEpoch;
-      final file = File('${folder.path}/heatmap_$now.png');
-      await file.writeAsBytes(bytes.buffer.asUint8List());
-      await Share.shareXFiles([XFile(file.path)],
-          text: 'WiFi heatmap: ${survey.session!.name}');
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('The picture could not be shared: $e')));
+  /// The button that is always there. It is blue as soon as the room has a
+  /// reading. Before that, it skips the room.
+  GuideAction _goOn(SurveyGuide guide) {
+    final here = guide.here;
+    final ready = here == null || guide.readings > 0;
+    void leave() {
+      _pointId = null;
+      if (!ready) _skippedRooms.addAll(here.map((box) => box.id!));
+    }
+
+    switch (guide.next) {
+      case NextRoom(:final room):
+        final name = room.first.name;
+        return GuideAction(
+          name.isEmpty ? 'Next room' : 'Next room: $name',
+          () => setState(() {
+            leave();
+            _goTo(room.first);
+            _bringIntoView(room);
+          }),
+          shortLabel: 'Next room',
+          main: ready,
+        );
+      case NextFloor(:final floor):
+        return GuideAction(
+          'Next floor: ${floor.name}',
+          () {
+            leave();
+            // One without rooms is offered only once.
+            _skippedFloors.add(floor.level);
+            _showFloor(floor);
+          },
+          shortLabel: 'Next floor',
+          main: ready,
+        );
+      case ShowResult():
+        return GuideAction(
+          'Show the result',
+          () => setState(() {
+            leave();
+            _finished = true;
+            _showWholePlan();
+          }),
+          main: ready,
+        );
     }
   }
+
+  /// Zoom out when [room] is not completely on the screen.
+  void _bringIntoView(List<Room> room) {
+    final view = _zoomedView;
+    if (view == null) return;
+    final screen = (Offset.zero & _size).inflate(1);
+    final visible = room.every((box) {
+      final rect = roomRect(view, box);
+      return screen.contains(rect.topLeft) && screen.contains(rect.bottomRight);
+    });
+    if (!visible) _showWholePlan();
+  }
+
+  /// Go on after the result, with the rooms that were skipped.
+  void _measureMore() {
+    setState(() {
+      _finished = false;
+      _skippedRooms.clear();
+      _skippedFloors.clear();
+      _hereId = null;
+      _outside = false;
+      _pointId = null;
+    });
+    final guide = _guide(_state);
+    if (guide.next case NextFloor(:final floor) when guide.readings > 0) {
+      _showFloor(floor);
+    }
+  }
+
+  void _undo() {
+    _survey.deletePoint(_taken.removeLast());
+    // The one before can be undone too, as long as it is in the same room.
+    final before = _state
+        .pointsOn(_state.floor)
+        .where((p) => p.id == _taken.lastOrNull)
+        .firstOrNull;
+    final here = _guide(_state).here;
+    final same =
+        before != null && here != null && readingsIn(here, [before]) > 0;
+    setState(() => _pointId = same ? before.id : null);
+  }
+
+  void _deletePoint(HeatmapPoint point) {
+    _taken.remove(point.id);
+    _survey.deletePoint(point.id!);
+    setState(() => _pointId = null);
+  }
+
+  static String _nameOf(Room room) =>
+      room.name.isEmpty ? 'Room without a name' : room.name;
+
+  /// A reading in words, like "-60 dBm, good".
+  static String _valueOf(HeatmapPoint point) => point.connected
+      ? '${point.rssi} dBm, '
+          '${qualityLabel(rssiToQuality(point.rssi)).toLowerCase()}'
+      : 'No WiFi here';
 }

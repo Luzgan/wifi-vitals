@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import '../models/heatmap_point.dart';
 import '../models/room.dart';
 
 /// A straight wall between two points, in meters.
@@ -92,7 +91,8 @@ int wallsBetween(double ax, double ay, double bx, double by, List<Wall> walls) {
   return count;
 }
 
-/// The boxes that belong together, one list per room.
+/// The boxes that belong together, one list per room, in the order in which
+/// the rooms were begun.
 List<List<Room>> joinRooms(List<Room> boxes) {
   final rooms = <List<Room>>[];
   for (final box in boxes) {
@@ -100,20 +100,14 @@ List<List<Room>> joinRooms(List<Room> boxes) {
       for (final room in rooms)
         if (room.any(box.isPartOfSameRoomAs)) room,
     ];
+    if (joined.isEmpty) {
+      rooms.add([box]);
+      continue;
+    }
+    // The box can also close the gap between rooms that were separate so far.
+    final at = rooms.indexOf(joined.first);
     rooms.removeWhere(joined.contains);
-    rooms.add([for (final room in joined) ...room, box]);
+    rooms.insert(at, [for (final room in joined) ...room, box]);
   }
   return rooms;
 }
-
-/// Names of the rooms without a reading.
-List<String> roomsWithoutReading(
-  List<Room> boxes,
-  List<HeatmapPoint> points,
-) =>
-    [
-      for (final room in joinRooms(boxes))
-        if (room.first.name.isNotEmpty &&
-            !room.any((box) => points.any((p) => box.contains(p.x, p.y))))
-          room.first.name,
-    ];

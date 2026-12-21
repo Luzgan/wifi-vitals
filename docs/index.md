@@ -43,8 +43,6 @@ Your surveys are stored on your phone.
 
 If backups are switched on in your phone's settings, Android or iOS may include the App's data in the backup of your own Google or Apple account. The developer has no access to it.
 
-When you share a survey as a picture, you choose where it goes.
-
 ## Services the App Contacts
 
 To measure your connection, the App has to send something through it. No survey and no network name is included.

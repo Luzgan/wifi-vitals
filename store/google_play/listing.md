@@ -19,10 +19,10 @@ LIVE DASHBOARD
 
 HEATMAP OF YOUR HOME
 - Draw your rooms with a finger, on as many floors as you have
-- Stand somewhere, tap that place and wait 6 seconds
+- Go from room to room, tap where you stand and wait 6 seconds
+- Measure as many places in a room as you like
 - Colors show where the signal is strong, weak or missing
 - Where nothing was measured the colors fade, so you see what is still open
-- Share the map as a picture with a scale and a legend
 
 The drawing does not have to be exact. The map is an estimate between the places you measured, and it does not know what your walls are made of.
 
@@ -33,7 +33,7 @@ NETWORK DETAILS
 
 PRIVACY
 - No account, no ads, no tracking
-- Your surveys stay on your phone until you share them
+- Your surveys stay on your phone
 - To measure latency, the app pings a public Google server
 
 ## Category

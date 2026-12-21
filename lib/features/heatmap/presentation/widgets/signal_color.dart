@@ -9,12 +9,6 @@ const signalStrong = Color(0xFF00C853);
 /// Color of a place without a WiFi connection.
 const noConnectionColor = Color(0xFF1A1A2E);
 
-/// Readings weaker than this are marked as a dead zone, in dBm.
-const deadZoneRssi = -80;
-
-bool isDeadZone(HeatmapPoint point) =>
-    !point.connected || point.rssi < deadZoneRssi;
-
 Color signalColor(num rssi) {
   final t = (rssi.clamp(-90, -30) + 90) / 60;
   return t < 0.5
@@ -30,7 +24,7 @@ void drawReading(
   Canvas canvas,
   Offset center,
   HeatmapPoint point, {
-  double radius = 4,
+  required double radius,
 }) {
   final size = point.connected ? radius : radius + 2;
   canvas.drawCircle(center, size, Paint()..color = pointColor(point));

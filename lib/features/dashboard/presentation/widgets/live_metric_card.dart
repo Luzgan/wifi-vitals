@@ -83,16 +83,20 @@ class LiveMetricCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
               ],
-              Text(
-                label.toUpperCase(),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF1A1A2E).withValues(alpha:0.55),
-                  letterSpacing: 1,
+              Expanded(
+                child: _Shrinking(
+                  TextSpan(
+                    text: label.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF1A1A2E).withValues(alpha: 0.55),
+                      letterSpacing: 1,
+                    ),
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 4),
               Icon(
                 Icons.info_outline,
                 size: 15,
@@ -102,7 +106,7 @@ class LiveMetricCard extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           // Value
-          Text.rich(
+          _Shrinking(
             TextSpan(
               children: [
                 TextSpan(
@@ -120,7 +124,7 @@ class LiveMetricCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: const Color(0xFF1A1A2E).withValues(alpha:0.55),
+                    color: const Color(0xFF1A1A2E).withValues(alpha: 0.55),
                   ),
                 ),
               ],
@@ -128,14 +132,16 @@ class LiveMetricCard extends StatelessWidget {
           ),
           // Min / Max (always reserve space for consistent tile height)
           const SizedBox(height: 4),
-          Text(
-            minVal != null && maxVal != null && nonNull.length > 1
-                ? '${minVal.toStringAsFixed(0)} — ${maxVal.toStringAsFixed(0)} $unit'
-                : ' ', // invisible placeholder to keep height
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w500,
-              color: const Color(0xFF1A1A2E).withValues(alpha: 0.35),
+          _Shrinking(
+            TextSpan(
+              text: minVal != null && maxVal != null && nonNull.length > 1
+                  ? '${minVal.toStringAsFixed(0)} — ${maxVal.toStringAsFixed(0)} $unit'
+                  : ' ', // invisible placeholder to keep height
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF1A1A2E).withValues(alpha: 0.35),
+              ),
             ),
           ),
         ],
@@ -143,4 +149,17 @@ class LiveMetricCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Text on one line, smaller when it does not fit.
+class _Shrinking extends StatelessWidget {
+  final InlineSpan text;
+  const _Shrinking(this.text);
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text.rich(text, maxLines: 1, softWrap: false),
+      );
 }

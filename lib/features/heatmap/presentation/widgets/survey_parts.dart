@@ -1,9 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
-import '../../data/models/survey_floor.dart';
 import 'floor_painter.dart';
 import 'signal_color.dart';
+
+/// The blue of buttons and marked tabs. Darker than [mapBlue], so that text
+/// can be read on it.
+const actionBlue = Color(0xFF007ACC);
+const quietInk = Color(0xFF5B6172);
+const _line = Color(0xFFE3E5EC);
 
 /// Ask a question with a few answers: label, value, and whether the answer
 /// takes something away. Null when it was dismissed.
@@ -18,6 +23,7 @@ Future<T?> choose<T>(
     builder: (context) => AlertDialog(
       title: Text(title),
       content: text == null ? null : Text(text),
+      scrollable: true,
       actions: [
         for (final (label, value, takesAway) in options)
           TextButton(
@@ -32,300 +38,381 @@ Future<T?> choose<T>(
   );
 }
 
-/// The floors of a home. A tap on the one that is shown changes it.
-class FloorTabs extends StatelessWidget {
-  final List<SurveyFloor> floors;
-  final int selected;
-  final ValueChanged<SurveyFloor> onSelected;
-  final ValueChanged<SurveyFloor> onEdit;
-  final VoidCallback onAdd;
-
-  const FloorTabs({
-    super.key,
-    required this.floors,
-    required this.selected,
-    required this.onSelected,
-    required this.onEdit,
-    required this.onAdd,
-  });
+/// The two things to do on a plan, as tabs.
+class SurveyTabs extends StatelessWidget {
+  final bool drawing;
+  final ValueChanged<bool> onChanged;
+  const SurveyTabs({super.key, required this.drawing, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
-        children: [
-          for (final floor in floors)
-            floor.level == selected
-                ? _Tab(
-                    label: floor.name,
-                    icon: Icons.edit_rounded,
-                    selected: true,
-                    onTap: () => onEdit(floor),
-                  )
-                : _Tab(label: floor.name, onTap: () => onSelected(floor)),
-          _Tab(label: 'Add floor', icon: Icons.add_rounded, onTap: onAdd),
-        ],
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: _line)),
       ),
-    );
-  }
-}
-
-class _Tab extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final IconData? icon;
-  final VoidCallback onTap;
-
-  const _Tab({
-    required this.label,
-    required this.onTap,
-    this.selected = false,
-    this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final color = selected ? mapBlue : mapInk.withValues(alpha: 0.6);
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        alignment: Alignment.center,
-        margin: const EdgeInsets.only(right: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          color: selected
-              ? mapBlue.withValues(alpha: 0.1)
-              : const Color(0xFFF5F5F7),
-          borderRadius: BorderRadius.circular(20),
-        ),
+      child: IntrinsicHeight(
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: color,
-              ),
-            ),
-            if (icon != null) ...[
-              const SizedBox(width: 6),
-              Icon(icon, size: 14, color: color),
-            ],
+            _tab('Draw rooms', selected: drawing, onTap: () => onChanged(true)),
+            _tab('Measure', selected: !drawing, onTap: () => onChanged(false)),
           ],
         ),
       ),
     );
   }
-}
 
-class ModeButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const ModeButton({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final color = selected ? Colors.white : mapBlue;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 48,
-        decoration: BoxDecoration(
-          color: selected ? mapBlue : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: mapBlue.withValues(alpha: 0.4)),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: 8),
-            Text(
+  Widget _tab(
+    String label, {
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.fromLTRB(6, 8, 6, 5),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  width: 3,
+                  color: selected ? mapBlue : Colors.transparent,
+                ),
+              ),
+            ),
+            child: Text(
               label,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: color,
+                fontWeight: FontWeight.w600,
+                color: selected ? actionBlue : quietInk,
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// What to do next.
-class PanelHint extends StatelessWidget {
-  final String title;
-  final String text;
-  const PanelHint(this.title, this.text, {super.key});
+/// The floor on the screen, with arrows to the ones above and below.
+///
+/// A swipe does the same as an arrow, a tap opens the list of floors.
+class FloorBar extends StatelessWidget {
+  final String name;
 
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: mapInk,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          text,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 13,
-            height: 1.35,
-            color: mapInk.withValues(alpha: 0.6),
-          ),
-        ),
-      ],
-    );
-  }
-}
+  /// Which floor it is, counted from the lowest, which is 1.
+  final int number;
+  final int count;
 
-/// Something that is selected, and what can be done with it.
-class PanelSelection extends StatelessWidget {
-  final String title;
-  final String? detail;
+  /// Go one floor up (1) or down (-1).
+  final ValueChanged<int> onStep;
+  final VoidCallback onOpenList;
 
-  /// Shown as a dot in front of the title.
-  final Color? color;
-
-  /// Label, action, and whether it takes something away.
-  final List<(String, VoidCallback, bool)> actions;
-
-  const PanelSelection({
+  const FloorBar({
     super.key,
-    required this.title,
-    this.detail,
-    this.color,
-    required this.actions,
+    required this.name,
+    required this.number,
+    required this.count,
+    required this.onStep,
+    required this.onOpenList,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        if (color != null) ...[
-          Container(
-            width: 14,
-            height: 14,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 10),
-        ],
-        Expanded(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: mapInk,
-                ),
-              ),
-              if (detail != null)
-                Text(
-                  detail!,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: mapInk.withValues(alpha: 0.6),
+    final several = count > 1;
+    return GestureDetector(
+      onHorizontalDragEnd: (details) {
+        final speed = details.primaryVelocity ?? 0;
+        if (speed.abs() > 100) onStep(speed < 0 ? 1 : -1);
+      },
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 52),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(bottom: BorderSide(color: _line)),
+        ),
+        child: Row(
+          children: [
+            if (several)
+              _arrow(Icons.chevron_left_rounded, 'Floor below',
+                  number > 1 ? () => onStep(-1) : null),
+            Expanded(
+              child: InkWell(
+                onTap: onOpenList,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                  child: Column(
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          height: 1.2,
+                          fontWeight: FontWeight.w700,
+                          color: mapInk,
+                        ),
+                      ),
+                      Text(
+                        several
+                            ? 'Floor $number of $count'
+                            : 'Tap to add a floor',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.2,
+                          color: quietInk,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-            ],
-          ),
-        ),
-        for (final (label, onTap, takesAway) in actions)
-          TextButton(
-            onPressed: onTap,
-            style: TextButton.styleFrom(
-              foregroundColor: takesAway ? signalWeak : mapBlue,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              textStyle: const TextStyle(
-                fontFamily: appFontFamily,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
               ),
             ),
-            child: Text(label),
+            if (several)
+              _arrow(Icons.chevron_right_rounded, 'Floor above',
+                  number < count ? () => onStep(1) : null),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _arrow(IconData icon, String tooltip, VoidCallback? onTap) =>
+      IconButton(
+        onPressed: onTap,
+        tooltip: tooltip,
+        constraints: const BoxConstraints.tightFor(width: 56, height: 52),
+        icon: Icon(icon, size: 32),
+        color: actionBlue,
+        disabledColor: const Color(0xFFC5CAD6),
+      );
+}
+
+/// A button of the [GuidePanel].
+class GuideAction {
+  final String label;
+
+  /// Used when [label] needs more than two lines.
+  final String? shortLabel;
+
+  /// Whether this is what the user should do next.
+  final bool main;
+  final VoidCallback onTap;
+
+  const GuideAction(
+    this.label,
+    this.onTap, {
+    this.shortLabel,
+    this.main = false,
+  });
+}
+
+/// Says where the user is, what to do next, and has the buttons for it.
+///
+/// When the space is not enough, the text scrolls. The buttons always stay.
+class GuidePanel extends StatefulWidget {
+  final String title;
+  final String? count;
+  final String text;
+  final List<GuideAction> actions;
+
+  const GuidePanel({
+    super.key,
+    required this.title,
+    this.count,
+    required this.text,
+    this.actions = const [],
+  });
+
+  @override
+  State<GuidePanel> createState() => _GuidePanelState();
+}
+
+class _GuidePanelState extends State<GuidePanel> {
+  static const _textStyle =
+      TextStyle(fontSize: 14, height: 1.35, color: Color(0xFF4A5063));
+
+  final _scroll = ScrollController();
+
+  @override
+  void didUpdateWidget(GuidePanel old) {
+    super.didUpdateWidget(old);
+    // A new text is read from its beginning.
+    final isNew = old.text != widget.text || old.title != widget.title;
+    if (isNew && _scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.count;
+    // Two lines are always there, so that the plan keeps its size.
+    final twoLines = 2 *
+        MediaQuery.textScalerOf(context).scale(_textStyle.fontSize!) *
+        _textStyle.height!;
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: _line)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(
+            child: Scrollbar(
+              controller: _scroll,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      children: [
+                        Text(
+                          widget.title,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            height: 1.28,
+                            fontWeight: FontWeight.w700,
+                            color: mapInk,
+                          ),
+                        ),
+                        if (count != null)
+                          Text(
+                            count,
+                            style:
+                                const TextStyle(fontSize: 13, color: quietInk),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: twoLines),
+                      child: Text(widget.text, style: _textStyle),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-      ],
+          if (widget.actions.isEmpty)
+            const SizedBox(height: 12)
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+              child: _GuideButtons(widget.actions),
+            ),
+        ],
+      ),
     );
   }
 }
 
-/// What the colors mean, and a line of text.
-class PanelLegend extends StatelessWidget {
-  final String text;
-  const PanelLegend(this.text, {super.key});
+/// Buttons in one row. The first one can give way, the others keep their size.
+class _GuideButtons extends StatelessWidget {
+  final List<GuideAction> actions;
+  const _GuideButtons(this.actions);
+
+  static const _style = TextStyle(
+    fontFamily: appFontFamily,
+    fontSize: 15,
+    height: 1.2,
+    fontWeight: FontWeight.w700,
+  );
+  static const _padding = 18.0;
+  static const _space = 8.0;
 
   @override
   Widget build(BuildContext context) {
-    final small = TextStyle(
-      fontSize: 12,
-      fontWeight: FontWeight.w500,
-      color: mapInk.withValues(alpha: 0.6),
-    );
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Row(
-          children: [
-            Text('-90', style: small),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Container(
-                height: 8,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(4),
-                  gradient: const LinearGradient(
-                    colors: [signalWeak, signalMiddle, signalStrong],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text('-30 dBm', style: small),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Text(
-          text,
+    final scaler = MediaQuery.textScalerOf(context);
+    TextPainter layout(String label, double width) => TextPainter(
+          text: TextSpan(text: label, style: _style),
+          textDirection: TextDirection.ltr,
+          textScaler: scaler,
           maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: mapInk,
-          ),
-        ),
-      ],
+        )..layout(maxWidth: width);
+
+    double widthOf(String label) {
+      final painter = layout(label, double.infinity);
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    bool fits(String label, double width) {
+      if (width <= 0) return false;
+      final painter = layout(label, width);
+      final fits =
+          !painter.didExceedMaxLines && painter.minIntrinsicWidth <= width;
+      painter.dispose();
+      return fits;
+    }
+
+    return LayoutBuilder(builder: (context, constraints) {
+      final others = actions.skip(1).fold(
+          0.0, (sum, a) => sum + widthOf(a.label) + 2 * _padding + 2 + _space);
+      final first = actions.first;
+      final short = first.shortLabel;
+      final label = short == null ||
+              fits(first.label,
+                  constraints.maxWidth - others - 2 * _padding - 2)
+          ? first.label
+          : short;
+      return Row(
+        children: [
+          Flexible(child: _button(label, first)),
+          for (final action in actions.skip(1)) ...[
+            const SizedBox(width: _space),
+            _button(action.label, action),
+          ],
+        ],
+      );
+    });
+  }
+
+  Widget _button(String label, GuideAction action) {
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+      padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: _padding, vertical: 6)),
+      shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+      textStyle: const WidgetStatePropertyAll(_style),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.standard,
+      backgroundColor:
+          WidgetStatePropertyAll(action.main ? actionBlue : Colors.white),
+      foregroundColor:
+          WidgetStatePropertyAll(action.main ? Colors.white : mapInk),
+      side: action.main
+          ? null
+          : const WidgetStatePropertyAll(BorderSide(color: Color(0xFFB9C0CE))),
     );
+    final text = Text(label, maxLines: 2, overflow: TextOverflow.ellipsis);
+    return action.main
+        ? FilledButton(onPressed: action.onTap, style: style, child: text)
+        : OutlinedButton(onPressed: action.onTap, style: style, child: text);
   }
 }

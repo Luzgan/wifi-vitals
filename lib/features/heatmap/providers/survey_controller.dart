@@ -50,7 +50,6 @@ class SurveyState {
   });
 
   SurveyState copyWith({
-    HeatmapSession? session,
     List<SurveyFloor>? floors,
     int? floor,
     List<Room>? rooms,
@@ -59,7 +58,7 @@ class SurveyState {
   }) =>
       SurveyState(
         loading: loading,
-        session: session ?? this.session,
+        session: session,
         floors: floors ?? this.floors,
         floor: floor ?? this.floor,
         rooms: rooms ?? this.rooms,
@@ -121,11 +120,6 @@ class SurveyController extends StateNotifier<SurveyState> {
       oldWalls: walls,
       oldLabels: labels,
     );
-  }
-
-  Future<void> rename(String name) async {
-    await db.renameSession(id, name);
-    if (mounted) state = state.copyWith(session: state.session!.copyWith(name: name));
   }
 
   // ── Floors ──

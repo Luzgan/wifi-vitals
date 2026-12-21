@@ -5,7 +5,7 @@ Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. P
 ## What the App Does
 
 - **Dashboard** — Live WiFi metrics (RSSI, latency, jitter, packet loss) with history charts and a signal quality hero widget
-- **Heatmap** — Survey of a home: draw rooms on one or more floors, tap the place you stand on, the app measures there for 6 seconds. Colors spread from the readings and fade out where nothing was measured nearby. No sensors: counting steps was removed in 1.1, because steps at home are not equal. How it works: `HEATMAP.md`, keep it in step with the code
+- **Heatmap** — Survey of a home: draw rooms on one or more floors, tap the place you stand on, the app measures there for 6 seconds. A panel leads from room to room, but only the user decides when to go on. Colors spread from the readings and fade out where nothing was measured nearby. No sensors: counting steps was removed in 1.1, because steps at home are not equal. How it works: `HEATMAP.md`, keep it in step with the code
 - **Diagnostics** — DNS resolution checks and network troubleshooting
 - **About** — App version, changelog
 
@@ -49,11 +49,11 @@ lib/
       data/
         heatmap_database.dart        # SQLite operations
         models/                      # HeatmapSession, SurveyFloor, Room, HeatmapPoint (old: WallSegment, RoomLabel)
-        services/                    # Walls and joined rooms, spreading the signal, measuring a place
+        services/                    # Walls and joined rooms, spreading the signal, measuring a place, what comes next
       presentation/
         heatmap_tab.dart             # Survey list + FAB
-        survey_screen.dart           # Draw, measure, share
-        widgets/                     # Zoomable view, painters, panels, exported picture
+        survey_screen.dart           # Draw, measure, floors, guidance
+        widgets/                     # Zoomable view, painters, panel, list of floors
       providers/                     # Survey list, SurveyController (one open survey)
     diagnostics/                     # DNS/network diagnostics
     about/                           # About screen + changelog
@@ -70,7 +70,7 @@ lib/
 
 ### Verification — Always Run After Changes
 1. `flutter analyze` — fix all warnings and errors
-2. `flutter test` — run tests; fix code if tests fail due to regression; only modify tests if the change was intended to affect what the test covers
+2. `flutter test` — run tests (a new screen or state also gets a case in `test/extremes_test.dart`); fix code if tests fail due to regression; only modify tests if the change was intended to affect what the test covers
 3. `flutter build apk --debug` — Android build must succeed
 4. `flutter build ios --debug --no-codesign` — iOS build must succeed (requires Xcode)
 
@@ -86,7 +86,7 @@ lib/
 ### Security
 - Flag any potential security risks (command injection, data exposure, insecure storage, etc.)
 - WiFi data (SSID, BSSID) can be sensitive — never log or expose it to external services
-- SQLite database is local-only; never transmit heatmap data off-device without explicit user action (share/export)
+- SQLite database is local-only; never transmit heatmap data off-device without explicit user action
 
 ## Design Language
 
