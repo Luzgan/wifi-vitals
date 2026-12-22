@@ -29,10 +29,19 @@ class LiveMetricCard extends StatelessWidget {
     showExplanationSheet(
       context: context,
       title: label,
-      subtitle: value == null ? 'No value' : '$value $unit',
+      subtitle: value == null ? 'No value yet' : '$value $unit',
       subtitleColor: color,
       items: items,
     );
+  }
+
+  /// The lowest and the highest value, like "12 to 48 ms". Blank as long as
+  /// they are the same, which is what the card shows already.
+  String _range(double lowest, double highest) {
+    final low = lowest.toStringAsFixed(0);
+    final high = highest.toStringAsFixed(0);
+    if (low == high) return ' ';
+    return unit.startsWith('/') ? '$low to $high' : '$low to $high $unit';
   }
 
   @override
@@ -135,7 +144,7 @@ class LiveMetricCard extends StatelessWidget {
           _Shrinking(
             TextSpan(
               text: minVal != null && maxVal != null && nonNull.length > 1
-                  ? '${minVal.toStringAsFixed(0)} — ${maxVal.toStringAsFixed(0)} $unit'
+                  ? _range(minVal, maxVal)
                   : ' ', // invisible placeholder to keep height
               style: TextStyle(
                 fontSize: 10,

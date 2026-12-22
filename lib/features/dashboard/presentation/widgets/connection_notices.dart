@@ -38,25 +38,22 @@ class ConnectionNotices extends ConsumerWidget {
             icon: Icons.cloud_off_rounded,
             title: 'This WiFi has no internet',
             text: wifi.inUse
-                ? 'The phone is connected to the router, but the router does '
-                    'not reach the internet.'
-                : 'The phone is connected to the router, but uses mobile data '
-                    'for the internet. Latency and packet loss are not '
-                    'measured.',
+                ? 'Your phone reaches the router, but the router has no '
+                    'internet.'
+                : 'Your phone uses mobile data instead, so latency and packet '
+                    'loss aren\'t measured.',
           ),
         if (problem != null)
           _Notice(
             icon: Icons.location_off_rounded,
-            title: 'The network name is hidden',
+            title: 'Android hides the network name',
             text: switch (problem) {
               LocationProblem.switchedOff =>
-                'Turn on location on the phone to see the name, the security '
-                    'and the networks nearby. Android shows them only with '
-                    'location on.',
-              _ =>
-                'Allow location to see the name, the security and the '
-                    'networks nearby. Android asks for it. The app does not '
-                    'use or store where you are.',
+                'Turn on location to see the name, the security and the '
+                    'networks nearby.',
+              _ => 'Allow location to see the name, the security and the '
+                  'networks nearby. The app doesn\'t use or store where you '
+                  'are.',
             },
             action: switch (problem) {
               LocationProblem.notAllowed => 'Allow',

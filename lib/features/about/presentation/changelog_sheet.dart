@@ -33,7 +33,7 @@ void showChangelogSheet(BuildContext context) {
             ),
             const SizedBox(height: 16),
             const Text(
-              'Changelog',
+              'What\'s new',
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,

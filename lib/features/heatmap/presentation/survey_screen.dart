@@ -865,7 +865,7 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
         return GuidePanel(
           title: 'Which room is it?',
           count: size,
-          text: 'Pick a name. Then drag the blue dots until the size fits.',
+          text: 'Pick a name, then drag the blue dots to set the size.',
           choices: RoomNameChips(
             room: room,
             others: rooms.where((r) => r.id != room.id).toList(),
@@ -880,7 +880,7 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
       return GuidePanel(
         title: _nameOf(room),
         count: size,
-        text: 'Drag a blue dot to change the size, or the room to move it.',
+        text: 'Drag a blue dot to change the size. Drag the room to move it.',
         actions: [
           done,
           GuideAction('Rename', () => setState(() => _naming = true)),
@@ -892,15 +892,14 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
     if (rooms.isEmpty) {
       return GuidePanel(
         title: 'Add your first room',
-        text: 'Start with the room you are in. The size does not have to be '
-            'exact.',
+        text: 'Start with the room you\'re in. A rough size is enough.',
         actions: [add],
       );
     }
     return GuidePanel(
       title: 'Add the next room',
       text: 'Tap a + where the next room is. '
-          '${rooms.length == 1 ? 'Tap a room to change it.' : 'All rooms there? Start measuring.'}',
+          '${rooms.length == 1 ? 'Tap a room to change it.' : 'Got them all? Start measuring.'}',
       actions: [
         add,
         GuideAction('Start measuring', () => _setDrawing(false)),
@@ -920,7 +919,7 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
     final title = here != null
         ? _nameOf(here.first)
         : _outside
-            ? 'Outside the rooms'
+            ? 'Outside your rooms'
             : 'This floor has no rooms yet';
     final count =
         here == null ? null : 'Room ${guide.number} of ${guide.rooms.length}';
@@ -928,7 +927,7 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
       return GuidePanel(
         title: title,
         count: count,
-        text: 'Stay where you are. The phone vibrates when it is done.',
+        text: 'Stay there. Your phone vibrates when it\'s done.',
         actions: [GuideAction('Cancel', _survey.cancelMeasuring)],
       );
     }
@@ -963,11 +962,11 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
           : 'Tap where you stand to measure, or add the rooms first.';
     }
     if (guide.readings == 0) {
-      return 'Stand anywhere in this room, then tap that place on the plan.';
+      return 'Stand anywhere in this room and tap that spot on the plan.';
     }
     return isCovered(here, data.signal)
-        ? 'This room is covered. You can still tap more places.'
-        : 'Tap more places in this room, best where it is still pale.';
+        ? 'You\'ve covered this room. You can still measure more spots.'
+        : 'Measure another spot where the color is still pale, or go on.';
   }
 
   Widget _buildResultPanel(SurveyState survey) {
@@ -976,15 +975,17 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen>
     final weakest = result.weakest;
     final where = result.weakestRoom;
     final place = [
-      where == null ? 'outside the rooms' : _nameOf(where),
+      where == null ? 'outside your rooms' : _nameOf(where),
       if (survey.floors.length > 1) ?result.weakestFloor?.name,
       if (weakest != null)
         weakest.connected ? '${weakest.rssi} dBm' : 'no WiFi',
     ].join(', ');
     return GuidePanel(
-      title: 'Your home is measured',
+      title: missing.isEmpty
+          ? 'Every room is measured'
+          : '${result.rooms - missing.length} of ${result.rooms} rooms measured',
       text: [
-        if (weakest != null) 'Weakest place: $place.',
+        if (weakest != null) 'Weakest spot: $place.',
         if (missing.length == 1)
           'Not measured: ${_nameOf(missing.first.first)}.'
         else if (missing.isNotEmpty)

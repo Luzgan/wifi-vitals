@@ -48,13 +48,13 @@ String qualityLabel(SignalQuality quality) {
 String qualityDescription(SignalQuality quality) {
   switch (quality) {
     case SignalQuality.excellent:
-      return 'Signal strength is optimal';
+      return 'Strong enough for everything';
     case SignalQuality.good:
-      return 'Signal strength is good';
+      return 'Good for videos and calls';
     case SignalQuality.fair:
-      return 'Signal may be unstable';
+      return 'Videos and calls can stutter';
     case SignalQuality.poor:
-      return 'Signal is weak';
+      return 'Videos and calls will often stutter';
     case SignalQuality.veryWeak:
       return 'Almost out of range';
   }

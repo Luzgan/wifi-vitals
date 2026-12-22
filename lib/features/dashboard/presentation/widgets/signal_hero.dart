@@ -24,12 +24,12 @@ class SignalHero extends StatelessWidget {
     final items = <ExplanationItem>[];
 
     items.add(richLine([
-      plain('Signal strength is measured in dBm. Values closer to 0 are '
-          'stronger. Typical WiFi ranges from '),
-      highlight('-30'),
-      plain(' (very close to router) to '),
-      highlight('-90'),
-      plain(' (barely connected).'),
+      plain('The closer to 0, the stronger the signal. Right next to the '
+          'router you get about '),
+      highlight('-30 dBm'),
+      plain('. At '),
+      highlight('-90 dBm'),
+      plain(' your phone can barely hold the connection.'),
     ]));
 
     items.add(ExplanationGauge(
@@ -46,65 +46,48 @@ class SignalHero extends StatelessWidget {
       ],
     ));
 
-    switch (quality) {
-      case SignalQuality.excellent:
-        items.add(richLine([
-          plain('At '),
-          highlight('$rssi dBm'),
-          plain(', your signal is excellent. You\'re very close '
-              'to your router and should get the best possible speeds.'),
-        ]));
-      case SignalQuality.good:
-        items.add(richLine([
-          plain('At '),
-          highlight('$rssi dBm'),
-          plain(', your signal is good. Streaming, video calls, and browsing will all be smooth.'),
-        ]));
-      case SignalQuality.fair:
-        items.add(richLine([
-          plain('At '),
-          highlight('$rssi dBm'),
-          plain(', your signal is fair. Basic browsing and streaming should work, '
-              'but you might notice occasional slowdowns.'),
-        ]));
-      case SignalQuality.poor:
-        items.add(richLine([
-          plain('At '),
-          highlight('$rssi dBm'),
-          plain(', your signal is weak. You may experience frequent drops and choppy video calls. '
-              'Try moving closer to your router.'),
-        ]));
-      case SignalQuality.veryWeak:
-        items.add(richLine([
-          plain('At '),
-          highlight('$rssi dBm'),
-          plain(', you\'re barely connected. Move much closer to your router.'),
-        ]));
-    }
+    items.add(richLine([
+      plain('At '),
+      highlight('$rssi dBm'),
+      plain(switch (quality) {
+        SignalQuality.excellent =>
+          ', your signal is excellent. Moving closer to the router won\'t '
+              'make it any faster.',
+        SignalQuality.good =>
+          ', your signal is good. Streaming, video calls and browsing run '
+              'smoothly.',
+        SignalQuality.fair =>
+          ', your signal is fair. Browsing works, but videos and calls can '
+              'stutter.',
+        SignalQuality.poor =>
+          ', your signal is poor. Videos and calls will often stutter. Move '
+              'closer to the router.',
+        SignalQuality.veryWeak =>
+          ', you\'re almost out of range. Move closer to the router.',
+      }),
+    ]));
 
-    if (freq != null && freq > 0) {
-      final band = frequencyToBand(freq);
-      if (band == '5 GHz' || band == '6 GHz') {
-        items.add(richLine([
-          plain('You\'re on the '),
-          highlight(band),
-          plain(' band, which is faster but has shorter range. '
-              'If signal is weak, switching to 2.4 GHz gives better range.'),
-        ]));
-      } else if (band == '2.4 GHz') {
-        items.add(richLine([
-          plain('You\'re on the '),
-          highlight('2.4 GHz'),
-          plain(' band, which has better range but lower top speed. '
-              'If you\'re close to the router, switching to 5 GHz could give faster speeds.'),
-        ]));
-      }
+    final band = freq == null || freq <= 0 ? null : frequencyToBand(freq);
+    if (band == '5 GHz' || band == '6 GHz') {
+      items.add(richLine([
+        plain('You\'re on '),
+        highlight(band!),
+        plain('. It\'s fast but doesn\'t reach far. Where the signal is weak, '
+            '2.4 GHz reaches further.'),
+      ]));
+    } else if (band == '2.4 GHz') {
+      items.add(richLine([
+        plain('You\'re on '),
+        highlight('2.4 GHz'),
+        plain('. It reaches far but is slower. Close to the router, 5 GHz is '
+            'faster.'),
+      ]));
     }
 
     showExplanationSheet(
       context: context,
-      title: 'Signal Strength',
-      subtitle: '$rssi dBm — ${qualityLabel(quality)}',
+      title: 'Signal strength',
+      subtitle: '$rssi dBm, ${qualityLabel(quality).toLowerCase()}',
       subtitleColor: qualityColor(quality),
       items: items,
     );
@@ -229,7 +212,7 @@ class SignalHero extends StatelessWidget {
             if (minRssi != null && maxRssi != null && nonNull.length > 1) ...[
               const SizedBox(height: 4),
               Text(
-                '${minRssi.toStringAsFixed(0)} — ${maxRssi.toStringAsFixed(0)} dBm',
+                '${minRssi.toStringAsFixed(0)} to ${maxRssi.toStringAsFixed(0)} dBm',
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w500,

@@ -49,24 +49,24 @@ class DiagnosticsScreen extends ConsumerWidget {
 
         // Network Details
         _DiagCard(
-          title: 'Network Details',
+          title: 'Network',
           children: tick == null
               ? const [_DiagRow('Loading...', '')]
               : [
                   _DiagRow(
-                    'SSID',
+                    'Name',
                     wifi == null
                         ? '--'
                         : wifi.ssid == WifiInfoService.unknownSsid
-                            ? 'Hidden'
+                            ? 'Hidden by Android'
                             : wifi.ssid,
                   ),
-                  _DiagRow('BSSID', wifi?.bssid ?? '--'),
+                  _DiagRow('Access point', wifi?.bssid ?? '--'),
                   _DiagRow('Security', wifi?.security ?? '--'),
                   if (PlatformCapabilities.hasWifiStandard)
-                    _DiagRow('WiFi Standard', wifi?.wifiStandard ?? '--'),
-                  _DiagRow('Link Speed', _withUnit(wifi?.linkSpeed, 'Mbps')),
-                  _DiagRow('IP Address', wifi?.ipAddress ?? '--'),
+                    _DiagRow('WiFi standard', wifi?.wifiStandard ?? '--'),
+                  _DiagRow('Link speed', _withUnit(wifi?.linkSpeed, 'Mbps')),
+                  _DiagRow('IP address', wifi?.ipAddress ?? '--'),
                 ],
         ),
         const SizedBox(height: 12),
@@ -74,11 +74,11 @@ class DiagnosticsScreen extends ConsumerWidget {
         // Channel Info (Android only — iOS has no frequency/channel APIs)
         if (PlatformCapabilities.hasFrequencyInfo) ...[
           _DiagCard(
-            title: 'Channel Info',
+            title: 'Channel',
             children: tick == null
                 ? const [_DiagRow('Loading...', '')]
                 : [
-                    _DiagRow('Channel', wifi?.channel?.toString() ?? '--'),
+                    _DiagRow('Number', wifi?.channel?.toString() ?? '--'),
                     _DiagRow(
                         'Frequency',
                         wifi?.frequency != null
@@ -91,14 +91,14 @@ class DiagnosticsScreen extends ConsumerWidget {
                             : '--'),
                     congestion.when(
                       data: (count) => _DiagRow(
-                        'Congestion',
+                        'Others on it',
                         count == null
                             ? '--'
                             : '$count network${count == 1 ? '' : 's'}',
                         _status(count?.toDouble(), good: 2, warn: 4),
                       ),
-                      loading: () => const _DiagRow('Congestion', 'Scanning...'),
-                      error: (_, _) => const _DiagRow('Congestion', '--'),
+                      loading: () => const _DiagRow('Others on it', 'Searching...'),
+                      error: (_, _) => const _DiagRow('Others on it', '--'),
                     ),
                   ],
           ),
@@ -107,12 +107,12 @@ class DiagnosticsScreen extends ConsumerWidget {
 
         // Connection Quality
         _DiagCard(
-          title: 'Connection Quality',
+          title: 'Connection',
           children: tick == null
               ? const [_DiagRow('Measuring...', '')]
               : [
                   _DiagRow(
-                    'Packet Loss',
+                    'Packet loss',
                     packetLoss == null
                         ? '--'
                         : '${packetLoss.toStringAsFixed(1)}%',
@@ -134,7 +134,7 @@ class DiagnosticsScreen extends ConsumerWidget {
 
         // DNS Resolution
         _DiagCard(
-          title: 'DNS Resolution',
+          title: 'DNS lookup',
           action: IconButton(
             onPressed: dnsAsync.isLoading
                 ? null
@@ -149,8 +149,9 @@ class DiagnosticsScreen extends ConsumerWidget {
               for (final result in results) _DnsBar(result: result),
               const SizedBox(height: 6),
               Text(
-                'The phone remembers addresses for a while. A repeated '
-                'lookup can be faster than the DNS server really is.',
+                'How long it takes to find the address of a website. Your '
+                'phone remembers addresses for a while, so measuring again '
+                'can be faster.',
                 style: TextStyle(
                   fontSize: 11,
                   height: 1.4,
@@ -164,7 +165,7 @@ class DiagnosticsScreen extends ConsumerWidget {
                 child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
               ),
             ],
-            error: (_, _) => [const _DiagRow('Error', 'Could not measure DNS')],
+            error: (_, _) => [const _DiagRow('Couldn\'t look up any address', '')],
           ),
         ),
       ],
@@ -377,7 +378,7 @@ class _DnsBar extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             text(
-              time == null ? 'failed' : '${time.toStringAsFixed(0)}ms',
+              time == null ? 'failed' : '${time.toStringAsFixed(0)} ms',
               math.min(scaler.scale(46), space.maxWidth * 0.3),
               _color,
               FontWeight.w700,

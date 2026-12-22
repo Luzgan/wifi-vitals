@@ -182,7 +182,7 @@ void main() {
     await open(tester, const DashboardScreen());
     await rounds(tester, 4);
     expect(find.text('This WiFi has no internet'), findsOneWidget);
-    expect(find.text('No WiFi Connection'), findsNothing);
+    expect(find.text('No WiFi'), findsNothing);
     expect(find.text('-54'), findsOneWidget);
     expect(find.text('-- ms', findRichText: true), findsNWidgets(2));
     expect(ping.rounds, 0);
@@ -206,7 +206,7 @@ void main() {
     wifi.info = null;
     await open(tester, const DashboardScreen());
     await rounds(tester, 2);
-    expect(find.text('No WiFi Connection'), findsOneWidget);
+    expect(find.text('No WiFi'), findsOneWidget);
     expect(ping.rounds, 0);
     await close(tester);
   });
@@ -220,9 +220,9 @@ void main() {
       ..nearby = null;
     await open(tester, const DiagnosticsScreen());
     await rounds(tester, 4);
-    expect(find.text('The network name is hidden'), findsOneWidget);
+    expect(find.text('Android hides the network name'), findsOneWidget);
     expect(find.text('Allow'), findsOneWidget);
-    expect(find.text('Hidden'), findsOneWidget);
+    expect(find.text('Hidden by Android'), findsOneWidget);
     expect(find.text('0 networks'), findsNothing);
     await saveScreen(tester, 'diagnostics_hidden_name');
     await close(tester);
@@ -233,7 +233,7 @@ void main() {
     await open(tester, const DiagnosticsScreen());
     await rounds(tester, 4);
     await tester.scrollUntilVisible(find.text('failed'), 200);
-    expect(find.text('12ms'), findsOneWidget);
+    expect(find.text('12 ms'), findsOneWidget);
     expect(dns.rounds, 1);
     await saveScreen(tester, 'diagnostics');
     await tester.tap(find.byTooltip('Measure again'));

@@ -194,7 +194,7 @@ void main() {
       final x = living.left + 2, y = living.bottom + 2;
       await tester.tapAt(on(tester, x, y));
       await tester.pump(const Duration(seconds: 2));
-      expect(find.textContaining('Stay where you are'), findsOneWidget);
+      expect(find.textContaining('Stay there.'), findsOneWidget);
       await saveScreen(tester, 'survey_5_measuring');
       await tester.pump(const Duration(seconds: 5));
       await settle(tester);
@@ -206,7 +206,7 @@ void main() {
       await tapText(tester, 'Next room: Kitchen');
       await tapText(tester, 'Show the result');
       expect(
-          find.text('Weakest place: Living room, -47 dBm. '
+          find.text('Weakest spot: Living room, -47 dBm. '
               'Not measured: Kitchen.'),
           findsOneWidget);
 
@@ -380,7 +380,7 @@ void main() {
       wifi.rssi = -42;
       await measure(tester, 1, 1);
       expect(find.text('Living room'), findsOneWidget);
-      expect(find.textContaining('best where it is still pale'),
+      expect(find.textContaining('still pale, or go on'),
           findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Next room: Kitchen'),
           findsOneWidget);
@@ -390,7 +390,7 @@ void main() {
       await measure(tester, 4, 1.5);
       await measure(tester, 1.2, 4.8);
       expect(find.text('Living room'), findsOneWidget);
-      expect(find.textContaining('This room is covered'), findsOneWidget);
+      expect(find.textContaining('covered this room'), findsOneWidget);
       expect(db.points, hasLength(3));
       await saveScreen(tester, 'survey_9_covered');
 
@@ -433,7 +433,7 @@ void main() {
       await measure(tester, 7, 2);
       await tapText(tester, 'Show the result');
       expect(
-          find.text('Weakest place: Office, 1st floor, no WiFi. '
+          find.text('Weakest spot: Office, 1st floor, no WiFi. '
               'Not measured: Kitchen.'),
           findsOneWidget);
       await saveScreen(tester, 'survey_11_result');
@@ -462,12 +462,12 @@ void main() {
             timestamp: DateTime(2026)));
       }
       await show(tester, const SurveyScreen(sessionId: 'home'));
-      expect(find.text('Your home is measured'), findsOneWidget);
+      expect(find.text('Every room is measured'), findsOneWidget);
       expect(painter(tester).marked, isEmpty);
       // Looking at the other floor does not change that.
       await tester.tap(find.byTooltip('Floor above'));
       await settle(tester);
-      expect(find.text('Your home is measured'), findsOneWidget);
+      expect(find.text('Every room is measured'), findsOneWidget);
     });
 
     testWidgets('a reading can be looked at and deleted', (tester) async {
@@ -491,7 +491,7 @@ void main() {
       await show(tester, const SurveyScreen(sessionId: 'home'));
       await measure(tester, 1, 7.5);
       expect(painter(tester).colorsOnlyInRooms, isFalse);
-      expect(find.text('Outside the rooms'), findsOneWidget);
+      expect(find.text('Outside your rooms'), findsOneWidget);
       await saveScreen(tester, 'survey_12_outside');
       await tapText(tester, 'Next room: Bedroom');
       expect(find.text('Room 5 of 5'), findsOneWidget);
@@ -540,7 +540,7 @@ void main() {
       await show(tester, const SurveyScreen(sessionId: 'home'));
       await tester.tapAt(on(tester, 7, 7));
       await tester.pump(const Duration(seconds: 1));
-      expect(find.textContaining('Stay where you are'), findsOneWidget);
+      expect(find.textContaining('Stay there.'), findsOneWidget);
       for (final state in [
         AppLifecycleState.inactive,
         AppLifecycleState.hidden,
@@ -551,7 +551,7 @@ void main() {
       }
       await tester.pump(const Duration(seconds: 7));
       await settle(tester);
-      expect(find.textContaining('Stay where you are'), findsNothing);
+      expect(find.textContaining('Stay there.'), findsNothing);
       expect(db.points, hasLength(_spots.length));
     });
 

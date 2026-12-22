@@ -157,7 +157,7 @@ class _ConnectedDashboard extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: LiveMetricCard(
-                    label: 'Pkt Loss',
+                    label: 'Packet loss',
                     value: packetLoss?.toStringAsFixed(0),
                     unit: '%',
                     color: _packetLossColor(packetLoss),
@@ -180,7 +180,7 @@ class _ConnectedDashboard extends StatelessWidget {
   Widget _buildRxCard() {
     final rx = wifi.rxLinkSpeed;
     return LiveMetricCard(
-      label: 'Rx Speed',
+      label: 'Receive',
       value: rx?.toStringAsFixed(0),
       unit: 'Mbps',
       color: _linkSpeedColor(rx),
@@ -193,7 +193,7 @@ class _ConnectedDashboard extends StatelessWidget {
   Widget _buildTxCard() {
     final tx = wifi.txLinkSpeed;
     return LiveMetricCard(
-      label: 'Tx Speed',
+      label: 'Send',
       value: tx?.toStringAsFixed(0),
       unit: 'Mbps',
       color: _linkSpeedColor(tx),
@@ -233,8 +233,8 @@ class _StabilityCollectingCard extends StatelessWidget {
     // Need 3 ticks for first score
     final dots = ticks.clamp(0, 3);
     final hint = ticks == 0
-        ? 'Waiting for data...'
-        : 'Collecting $dots/3...';
+        ? 'Measuring...'
+        : 'Measuring $dots of 3';
 
     // Matches LiveMetricCard layout exactly: bar(24) + pb(10) + label + gap(5) + value(26h) + gap(4) + minmax(10h)
     return Container(
@@ -390,7 +390,7 @@ class _DisconnectedView extends StatelessWidget {
                   ),
                   const SizedBox(height: 24),
                   const Text(
-                    'No WiFi Connection',
+                    'No WiFi',
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
@@ -399,7 +399,7 @@ class _DisconnectedView extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Connect to a WiFi network to start\nmeasuring signal quality and more.',
+                    'Connect to WiFi and\nyour values show up here.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 14,
@@ -464,12 +464,16 @@ Color _stabilityColor(double? score) {
 
 // ── Explanation functions ──
 
+/// A sentence that begins with the measured value: "At 23 ms, ...".
+ExplanationText _at(String value, String rest) =>
+    richLine([plain('At '), highlight(value), plain(', $rest')]);
+
+ExplanationText _line(String text) => richLine([plain(text)]);
+
 List<ExplanationItem> _latencyExplanation(double? latency) {
   final items = <ExplanationItem>[
-    richLine([
-      plain('Latency (ping) measures how long it takes data to travel '
-          'to a server and back. Lower is better.'),
-    ]),
+    _line('Latency is the time a message takes to a server and back. '
+        'Lower is better.'),
   ];
   if (latency != null) {
     items.add(ExplanationGauge(
@@ -484,41 +488,25 @@ List<ExplanationItem> _latencyExplanation(double? latency) {
         GaugeZone(start: 100, end: 200, color: Color(0xFFFF5252), label: 'Poor'),
       ],
     ));
-    final val = latency.toStringAsFixed(0);
-    if (latency < 20) {
-      items.add(richLine([
-        plain('At '), highlight('$val ms'),
-        plain(', your latency is excellent. Online gaming, video calls, '
-            'and real-time apps will feel very responsive.'),
-      ]));
-    } else if (latency < 50) {
-      items.add(richLine([
-        plain('At '), highlight('$val ms'),
-        plain(', your latency is good. Video calls and most online activities will work smoothly.'),
-      ]));
-    } else if (latency < 100) {
-      items.add(richLine([
-        plain('At '), highlight('$val ms'),
-        plain(', your latency is moderate. Browsing and streaming are fine, '
-            'but video calls may have a slight delay.'),
-      ]));
-    } else {
-      items.add(richLine([
-        plain('At '), highlight('$val ms'),
-        plain(', your latency is high. You may notice delays in video calls '
-            'and sluggish web browsing. Try moving closer to your router.'),
-      ]));
-    }
+    items.add(_at(
+      '${latency.toStringAsFixed(0)} ms',
+      switch (latency) {
+        < 20 => 'games and video calls react right away.',
+        < 50 => 'video calls and games run smoothly.',
+        < 100 => 'browsing and streaming are fine. In video calls you may '
+            'notice a short delay.',
+        _ => 'you\'ll notice delays in calls and while pages load. Move '
+            'closer to the router and see if it gets better.',
+      },
+    ));
   }
   return items;
 }
 
 List<ExplanationItem> _jitterExplanation(double? jitter) {
   final items = <ExplanationItem>[
-    richLine([
-      plain('Jitter measures how consistent your connection is. It\'s the '
-          'variation in latency between packets. Lower means more stable.'),
-    ]),
+    _line('Jitter shows how much the latency jumps up and down. Lower is '
+        'better.'),
   ];
   if (jitter != null) {
     items.add(ExplanationGauge(
@@ -533,40 +521,24 @@ List<ExplanationItem> _jitterExplanation(double? jitter) {
         GaugeZone(start: 30, end: 60, color: Color(0xFFFF5252), label: 'Poor'),
       ],
     ));
-    final val = jitter.toStringAsFixed(1);
-    if (jitter < 5) {
-      items.add(richLine([
-        plain('At '), highlight('$val ms'),
-        plain(', your jitter is very low. Video calls will be smooth and audio won\'t cut out.'),
-      ]));
-    } else if (jitter < 15) {
-      items.add(richLine([
-        plain('At '), highlight('$val ms'),
-        plain(', your jitter is moderate. Most activities work fine, '
-            'but you might notice occasional stutters.'),
-      ]));
-    } else if (jitter < 30) {
-      items.add(richLine([
-        plain('At '), highlight('$val ms'),
-        plain(', your jitter is noticeable. Video calls may have choppy audio.'),
-      ]));
-    } else {
-      items.add(richLine([
-        plain('At '), highlight('$val ms'),
-        plain(', your jitter is high. Expect choppy video calls and buffering. '
-            'This often indicates WiFi interference or a congested network.'),
-      ]));
-    }
+    items.add(_at(
+      '${jitter.toStringAsFixed(1)} ms',
+      switch (jitter) {
+        < 5 => 'the sound in calls stays clear.',
+        < 15 => 'you may hear a short stutter in a call now and then.',
+        < 30 => 'the sound in video calls can get choppy.',
+        _ => 'calls get choppy and videos pause to load. Often the reason is '
+            'other WiFi networks nearby, or many devices on yours.',
+      },
+    ));
   }
   return items;
 }
 
 List<ExplanationItem> _rxExplanation(double? rx) {
   final items = <ExplanationItem>[
-    richLine([
-      plain('Rx (receive) link speed is the maximum rate your device can '
-          'receive data from your WiFi router right now.'),
-    ]),
+    _line('This is the top speed at which your phone can receive data from '
+        'the router right now.'),
   ];
   if (rx != null && rx > 0) {
     items.add(ExplanationGauge(
@@ -581,37 +553,28 @@ List<ExplanationItem> _rxExplanation(double? rx) {
         GaugeZone(start: 300, end: 600, color: Color(0xFF00C853), label: 'Excellent'),
       ],
     ));
-    final val = rx.toStringAsFixed(0);
-    final estimated = (rx * 0.6).toStringAsFixed(0);
     items.add(richLine([
-      plain('Real-world throughput is typically '),
-      highlight('50-70%'),
-      plain(' of link speed. Your '),
-      highlight('$val Mbps'),
-      plain(' link can deliver roughly '),
-      highlight('$estimated Mbps'),
-      plain(' of actual data.'),
+      plain('Usually 50 to 70% of it arrives. With '),
+      highlight('${rx.toStringAsFixed(0)} Mbps'),
+      plain(' that\'s about '),
+      highlight('${(rx * 0.6).toStringAsFixed(0)} Mbps'),
+      plain('. '),
+      plain(switch (rx) {
+        >= 300 => 'That\'s plenty for 4K videos and large downloads.',
+        >= 100 => 'That\'s enough for HD videos and most downloads.',
+        >= 50 => 'Videos play, but 4K and large downloads can be slow.',
+        _ => 'That\'s slow. Move closer to the router or switch to 5 GHz.',
+      }),
     ]));
-    if (rx >= 300) {
-      items.add(richLine([plain('This is an excellent link speed for streaming, gaming, and large downloads.')]));
-    } else if (rx >= 100) {
-      items.add(richLine([plain('This is a good link speed, suitable for most activities including HD streaming.')]));
-    } else if (rx >= 50) {
-      items.add(richLine([plain('This is moderate. Basic streaming works, but 4K video or large downloads may be slow.')]));
-    } else {
-      items.add(richLine([plain('This is low. Try moving closer to your router or switching to the 5 GHz band.')]));
-    }
   }
   return items;
 }
 
 List<ExplanationItem> _txExplanation(double? tx) {
   final items = <ExplanationItem>[
-    richLine([
-      plain('Tx (transmit) link speed is the maximum rate your device can '
-          'send data to your WiFi router. Usually lower than Rx because phones '
-          'have smaller antennas and lower transmit power.'),
-    ]),
+    _line('This is the top speed at which your phone can send data to the '
+        'router right now. It\'s often lower than receiving, because a phone '
+        'sends with less power.'),
   ];
   if (tx != null && tx > 0) {
     items.add(ExplanationGauge(
@@ -626,39 +589,25 @@ List<ExplanationItem> _txExplanation(double? tx) {
         GaugeZone(start: 100, end: 400, color: Color(0xFF00C853), label: 'Excellent'),
       ],
     ));
-    final val = tx.toStringAsFixed(0);
-    if (tx >= 100) {
-      items.add(richLine([
-        plain('At '), highlight('$val Mbps'),
-        plain(', upload-heavy tasks like video calls and cloud backups will work well.'),
-      ]));
-    } else if (tx >= 50) {
-      items.add(richLine([
-        plain('At '), highlight('$val Mbps'),
-        plain(', most upload tasks work fine. Video calls should be smooth.'),
-      ]));
-    } else {
-      items.add(richLine([
-        plain('At '), highlight('$val Mbps'),
-        plain(', uploads may feel slow. Video call quality could suffer.'),
-      ]));
-    }
+    items.add(_at(
+      '${tx.toStringAsFixed(0)} Mbps',
+      switch (tx) {
+        >= 100 => 'photos and backups upload quickly.',
+        >= 50 => 'video calls and most uploads run fine.',
+        _ => 'uploads are slow and others may see you blurry in video calls.',
+      },
+    ));
   }
   return items;
 }
 
 List<ExplanationItem> _packetLossExplanation(double? packetLoss) {
   final items = <ExplanationItem>[
-    richLine([
-      plain('Packet loss is the share of pings that got no answer, counted '
-          'over the last 100 pings. Even a few percent matter.'),
-    ]),
+    _line('The app keeps sending tiny test messages. This is how many of the '
+        'last 100 got no answer. You notice even a few percent.'),
   ];
   if (packetLoss == null) {
-    items.add(richLine([
-      plain('The value appears after 25 pings. That takes about half a '
-          'minute.'),
-    ]));
+    items.add(_line('You\'ll see a value after 25 of them, in about half a minute.'));
     return items;
   }
   items.add(ExplanationGauge(
@@ -673,43 +622,25 @@ List<ExplanationItem> _packetLossExplanation(double? packetLoss) {
       GaugeZone(start: 5, end: 10, color: Color(0xFFFF5252), label: 'Poor'),
     ],
   ));
-  final val = packetLoss.toStringAsFixed(0);
-  if (packetLoss <= 0) {
-    items.add(richLine([
-      highlight('0%'),
-      plain(' packet loss is perfect. Your connection is reliable.'),
-    ]));
-  } else if (packetLoss < 2) {
-    items.add(richLine([
-      plain('At '), highlight('$val%'),
-      plain(', loss is minimal. Most activities are unaffected.'),
-    ]));
-  } else if (packetLoss < 5) {
-    items.add(richLine([
-      plain('At '), highlight('$val%'),
-      plain(', you may notice issues with video calls and online gaming.'),
-    ]));
-  } else {
-    items.add(richLine([
-      plain('At '), highlight('$val%'),
-      plain(', packet loss is severe. Video calls will stutter and downloads may fail. '
-          'Check for WiFi interference or try restarting your router.'),
-    ]));
-  }
+  items.add(packetLoss <= 0
+      ? _line('Every one of them got an answer.')
+      : _at(
+          '${packetLoss.toStringAsFixed(0)}%',
+          switch (packetLoss) {
+            < 2 => 'you\'ll hardly notice it.',
+            < 5 => 'video calls and games can stutter.',
+            _ => 'calls stutter and downloads can fail. Move closer to the '
+                'router or restart it.',
+          },
+        ));
   return items;
 }
 
-List<ExplanationItem> _stabilityExplanation(double? score, {int? rssi, double? latency}) {
+List<ExplanationItem> _stabilityExplanation(double? score,
+    {int? rssi, double? latency}) {
   final items = <ExplanationItem>[
-    richLine([
-      plain('Stability measures how much your signal and latency '
-          'fluctuate over time — not how good they are.'),
-    ]),
-    richLine([
-      plain('A high score means your connection is predictable. '
-          'A low score means it keeps changing, which causes '
-          'stutters, buffering, and dropped calls.'),
-    ]),
+    _line('Stability shows how steady your signal and your latency are. When '
+        'they keep jumping, calls drop and videos pause to load.'),
   ];
   if (score != null) {
     items.add(ExplanationGauge(
@@ -724,95 +655,61 @@ List<ExplanationItem> _stabilityExplanation(double? score, {int? rssi, double? l
         GaugeZone(start: 80, end: 100, color: Color(0xFF00C853), label: 'Excellent'),
       ],
     ));
-    final s = score.toStringAsFixed(0);
-    if (score >= 80) {
-      items.add(richLine([
-        plain('At '), highlight('$s/100'),
-        plain(', your readings are very consistent. Video calls and gaming '
-            'should work without interruptions.'),
-      ]));
-    } else if (score >= 60) {
-      items.add(richLine([
-        plain('At '), highlight('$s/100'),
-        plain(', your connection is fairly predictable with occasional fluctuations.'),
-      ]));
-    } else if (score >= 40) {
-      items.add(richLine([
-        plain('At '), highlight('$s/100'),
-        plain(', your signal or latency is jumping around. '
-            'Try moving to a spot with a clearer line of sight to the router.'),
-      ]));
-    } else {
-      items.add(richLine([
-        plain('At '), highlight('$s/100'),
-        plain(', your connection is erratic. '
-            'Common causes: moving between rooms, microwave interference, '
-            'or too many devices competing for bandwidth.'),
-      ]));
-    }
-    // Contextual note when stable but weak
+    items.add(_at(
+      '${score.toStringAsFixed(0)}/100',
+      switch (score) {
+        >= 80 => 'your connection is steady.',
+        >= 60 => 'your connection is mostly steady, with a jump now and then.',
+        >= 40 => 'your signal or your latency keeps jumping. A place with '
+            'fewer walls to the router may help.',
+        _ => 'your connection keeps changing. That happens while you walk '
+            'around, near a running microwave, or with many devices on the '
+            'WiFi.',
+      },
+    ));
+    // A steady connection can still be a bad one.
     final isWeakSignal = rssi != null && rssi < -70;
     final isHighLatency = latency != null && latency > 50;
     if (score >= 60 && (isWeakSignal || isHighLatency)) {
-      final parts = <InlineSpan>[];
-      if (isWeakSignal) {
-        parts.addAll([plain('signal is weak ('), highlight('$rssi dBm'), plain(')')]);
-      }
-      if (isWeakSignal && isHighLatency) parts.add(plain(' and '));
-      if (isHighLatency) {
-        parts.addAll([plain('latency is high ('), highlight('${latency.toStringAsFixed(0)} ms'), plain(')')]);
-      }
       items.add(richLine([
-        plain('Note: your '),
-        ...parts,
-        plain(' — stability is high because the values are consistent, not because they are good.'),
+        plain('Your '),
+        if (isWeakSignal) ...[
+          plain('signal is weak ('),
+          highlight('$rssi dBm'),
+          plain(')'),
+        ],
+        if (isWeakSignal && isHighLatency) plain(' and your '),
+        if (isHighLatency) ...[
+          plain('latency is high ('),
+          highlight('${latency.toStringAsFixed(0)} ms'),
+          plain(')'),
+        ],
+        plain('. It hardly changes, so the score is still high.'),
       ]));
     }
   }
   return items;
 }
 
-List<ExplanationItem> _bandExplanation(int? frequency) {
-  final band = frequency != null ? frequencyToBand(frequency) : 'Unknown';
-  final items = <ExplanationItem>[
-    richLine([
-      plain('Your WiFi is using the '),
-      highlight(band),
-      plain(' frequency band.'),
-    ]),
-  ];
-  if (frequency != null) {
-    if (frequency >= 2400 && frequency <= 2500) {
-      items.addAll([
-        richLine([
-          highlight('2.4 GHz'),
-          plain(' has the longest range and best wall penetration, '
-              'but it\'s the most congested band. Only 3 non-overlapping channels.'),
-        ]),
-        richLine([plain('Best for: far from router, through walls. Worst for: speed, congested apartments.')]),
-      ]);
-    } else if (frequency >= 5100 && frequency <= 5900) {
-      items.addAll([
-        richLine([
-          highlight('5 GHz'),
-          plain(' offers faster speeds and much less congestion than 2.4 GHz, '
-              'with many non-overlapping channels. Range is shorter.'),
-        ]),
-        richLine([plain('Best for: speed, streaming, gaming. Worst for: far from router, through thick walls.')]),
-      ]);
-    } else if (frequency >= 5925 && frequency <= 7125) {
-      items.addAll([
-        richLine([
-          highlight('6 GHz'),
-          plain(' (WiFi 6E/7) is the newest band with the fastest speeds '
-              'and virtually zero congestion. Very short range.'),
-        ]),
-        richLine([plain('Best for: maximum speed, close to router. Worst for: range, wall penetration.')]),
-      ]);
-    }
-  }
-  return items;
-}
+List<ExplanationItem> _bandExplanation(int? frequency) =>
+    switch (frequency == null ? null : frequencyToBand(frequency)) {
+      '2.4 GHz' => [
+          _line('2.4 GHz reaches far and gets through walls best. It\'s also '
+              'the slowest, and your neighbors\' networks often crowd it.'),
+          _line('Good for rooms far from the router.'),
+        ],
+      '5 GHz' => [
+          _line('5 GHz is faster than 2.4 GHz and less crowded, but walls '
+              'weaken it more.'),
+          _line('Good for videos and games near the router.'),
+        ],
+      '6 GHz' => [
+          _line('6 GHz is the newest and fastest, and hardly any other '
+              'network uses it. It has the shortest reach.'),
+          _line('Good in the same room as the router.'),
+        ],
+      _ => [_line('Your phone doesn\'t say which band the WiFi uses.')],
+    };
 
 // ── Network badge ──
 
@@ -831,7 +728,7 @@ class _NetworkBadge extends StatelessWidget {
     final band = frequency != null ? frequencyToBand(frequency!) : 'Unknown';
     showExplanationSheet(
       context: context,
-      title: 'Frequency Band',
+      title: 'Frequency band',
       subtitle: band,
       subtitleColor: const Color(0xFF0099FF),
       items: _bandExplanation(frequency),

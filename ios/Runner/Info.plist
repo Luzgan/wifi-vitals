@@ -67,6 +67,6 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>WiFi Vitals needs location access to read WiFi network information (SSID, signal strength).</string>
+	<string>iOS shows the name of your WiFi only when location is allowed. The app doesn't use or store where you are.</string>
 </dict>
 </plist>
