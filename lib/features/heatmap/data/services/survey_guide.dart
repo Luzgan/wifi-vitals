@@ -58,7 +58,6 @@ class SurveyGuide {
     int? hereId,
     bool outside = false,
     Set<int> skippedRooms = const {},
-    Set<int> skippedFloors = const {},
   }) {
     bool isOpen(List<Room> room) =>
         !room.any((box) => skippedRooms.contains(box.id)) &&
@@ -81,15 +80,8 @@ class SurveyGuide {
         others.where((room) => rooms.indexOf(room) > number).firstOrNull ??
             others.firstOrNull;
 
-    bool isFloorOpen(SurveyFloor other) {
-      if (other.level == floor) return false;
-      final rooms = _roomsOn(other.level, boxes);
-      return rooms.isEmpty
-          ? !skippedFloors.contains(other.level)
-          : rooms.any(isOpen);
-    }
-
-    final openFloors = floors.where(isFloorOpen);
+    final openFloors = floors.where((other) =>
+        other.level != floor && _roomsOn(other.level, boxes).any(isOpen));
     final nextFloor =
         openFloors.where((other) => other.level > floor).firstOrNull ??
             openFloors.firstOrNull;
@@ -151,12 +143,16 @@ class SurveyResult {
   /// How many rooms the home has.
   final int rooms;
 
+  /// How many spots were measured.
+  final int spots;
+
   const SurveyResult._({
     required this.weakest,
     required this.weakestRoom,
     required this.weakestFloor,
     required this.missing,
     required this.rooms,
+    required this.spots,
   });
 
   factory SurveyResult.of({
@@ -183,8 +179,11 @@ class SurveyResult {
           if (readingsIn(room, points) == 0) room,
       ],
       rooms: rooms.length,
+      spots: points.length,
     );
   }
+
+  int get measuredRooms => rooms - missing.length;
 
   /// Whether every room was measured.
   bool get isComplete => rooms > 0 && missing.isEmpty;

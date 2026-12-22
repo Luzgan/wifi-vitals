@@ -26,9 +26,9 @@ The App reads the following to show and map the quality of your connection:
 - Latency, jitter and packet loss
 - The time DNS lookups take
 
-### Heatmap Surveys
+### Maps and Surveys
 
-A survey stores the floors and rooms you add, their names, and for every place you measure: the position on your plan, the signal strength, the network name, the access point identifier, the frequency and the time.
+A map stores its name, the floors and rooms you add, and their names. A survey stores for every place you measure: the position on your plan, the signal strength, the network name, the access point identifier, the frequency and the time.
 
 ### Location Permission
 
@@ -39,13 +39,13 @@ The App does not use GPS, motion sensors or the camera, and it does not record y
 
 ## Where Data Is Stored
 
-Your surveys are stored on your phone.
+Your maps and surveys are stored on your phone.
 
 If backups are switched on in your phone's settings, Android or iOS may include the App's data in the backup of your own Google or Apple account. The developer has no access to it.
 
 ## Services the App Contacts
 
-To measure your connection, the App has to send something through it. No survey and no network name is included.
+To measure your connection, the App has to send something through it. No map, no survey and no network name is included.
 
 - **Google Public DNS (8.8.8.8)**, on Android: small ping messages about once per second while the App is on the screen. They measure latency, jitter and packet loss.
 - **Cloudflare (1.1.1.1)**, on iOS: short web requests for the same purpose.
@@ -64,7 +64,7 @@ The links in the About screen open in your browser.
 
 ## Deleting Data
 
-You can delete single surveys in the App. Clearing the App's data in the phone's settings or uninstalling the App removes everything stored on the phone.
+You can delete maps and single surveys in the App. Clearing the App's data in the phone's settings or uninstalling the App removes everything stored on the phone.
 
 ## Children's Privacy
 

@@ -5,8 +5,10 @@ import 'models/heatmap_session.dart';
 import 'models/room.dart';
 import 'models/room_label.dart';
 import 'models/survey_floor.dart';
+import 'models/survey_map.dart';
 import 'models/wall_segment.dart';
 
+/// Maps with their floors and rooms, and surveys with their readings.
 class HeatmapDatabase {
   /// Where the database file is. Null means the app's own folder.
   final String? path;
@@ -22,178 +24,199 @@ class HeatmapDatabase {
         '${(await getApplicationDocumentsDirectory()).path}/heatmap.db';
     return openDatabase(
       file,
-      version: 4,
+      version: 5,
       onCreate: (db, version) async {
-        await _createAllTables(db);
+        for (final table in _tables.keys) {
+          await _createTable(db, table);
+        }
+        await db.execute(_pointsIndex);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 2) {
-          await _createV2Tables(db);
-        }
         if (oldVersion < 3) {
           await db.execute(
               'ALTER TABLE points ADD COLUMN connected INTEGER NOT NULL DEFAULT 1');
         }
         if (oldVersion < 4) {
-          await _createPlanTables(db);
-          // Older surveys had one map. Floor numbers in their readings came
+          // Older surveys had one floor. Floor numbers in their readings came
           // from air pressure and mean nothing.
           await db.update('points', {'floor': 0});
-          final sessions = await db.query('sessions', columns: ['id']);
-          for (final session in sessions) {
-            await db.insert('floors',
-                SurveyFloor.named(session['id'] as String, 0).toMap());
-          }
         }
+        if (oldVersion < 5) await _splitSurveys(db, oldVersion);
       },
     );
   }
 
-  Future<void> _createAllTables(Database db) async {
-    await db.execute('''
-      CREATE TABLE sessions (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        createdAt TEXT NOT NULL,
-        stepLength REAL NOT NULL DEFAULT 0.7
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE points (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        sessionId TEXT NOT NULL,
-        x REAL NOT NULL,
-        y REAL NOT NULL,
-        floor INTEGER NOT NULL DEFAULT 0,
-        rssi INTEGER NOT NULL,
-        connected INTEGER NOT NULL DEFAULT 1,
-        ssid TEXT,
-        bssid TEXT,
-        frequency INTEGER,
-        latency REAL,
-        packetLoss REAL,
-        jitter REAL,
-        timestamp TEXT NOT NULL,
-        FOREIGN KEY (sessionId) REFERENCES sessions(id) ON DELETE CASCADE
-      )
-    ''');
-    await db.execute(
-        'CREATE INDEX idx_points_session ON points(sessionId)');
-    await _createV2Tables(db);
-    await _createPlanTables(db);
+  /// Until version 4, a survey had a name and a plan of its own. Each becomes
+  /// a map with the same id, and with one survey if something was measured.
+  Future<void> _splitSurveys(Database db, int oldVersion) async {
+    await _createTable(db, 'maps');
+    await db.execute('INSERT INTO maps (id, name, createdAt) '
+        'SELECT id, name, createdAt FROM sessions');
+
+    await _createTable(db, 'sessions', as: 'new_sessions');
+    await db.execute('INSERT INTO new_sessions (id, mapId, createdAt) '
+        'SELECT id, id, createdAt FROM sessions '
+        'WHERE id IN (SELECT sessionId FROM points)');
+    await _replaceTable(db, 'sessions');
+
+    // The version in which each of these came.
+    for (final (table, since) in [
+      ('walls', 2),
+      ('labels', 2),
+      ('floors', 4),
+      ('rooms', 4),
+    ]) {
+      if (oldVersion < since) {
+        await _createTable(db, table);
+        continue;
+      }
+      await _createTable(db, table, as: 'new_$table');
+      final columns = [
+        for (final column in await db.rawQuery('PRAGMA table_info($table)'))
+          if (column['name'] != 'sessionId') column['name'],
+      ].join(', ');
+      await db.execute('INSERT INTO new_$table (mapId, $columns) '
+          'SELECT sessionId, $columns FROM $table');
+      await _replaceTable(db, table);
+    }
+
+    if (oldVersion < 4) {
+      for (final map in await db.query('maps', columns: ['id'])) {
+        await db.insert(
+            'floors', SurveyFloor.named(map['id'] as String, 0).toMap());
+      }
+    }
   }
 
-  Future<void> _createPlanTables(Database db) async {
-    await db.execute('''
-      CREATE TABLE floors (
-        sessionId TEXT NOT NULL,
-        level INTEGER NOT NULL,
-        name TEXT NOT NULL,
-        PRIMARY KEY (sessionId, level),
-        FOREIGN KEY (sessionId) REFERENCES sessions(id) ON DELETE CASCADE
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE rooms (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        sessionId TEXT NOT NULL,
-        floor INTEGER NOT NULL,
-        name TEXT NOT NULL,
-        x REAL NOT NULL,
-        y REAL NOT NULL,
-        width REAL NOT NULL,
-        height REAL NOT NULL,
-        FOREIGN KEY (sessionId) REFERENCES sessions(id) ON DELETE CASCADE
-      )
-    ''');
+  Future<void> _createTable(Database db, String table, {String? as}) =>
+      db.execute('CREATE TABLE ${as ?? table} (${_tables[table]})');
+
+  /// Put new_[table] in the place of [table].
+  Future<void> _replaceTable(Database db, String table) async {
+    await db.execute('DROP TABLE $table');
+    await db.execute('ALTER TABLE new_$table RENAME TO $table');
   }
 
-  Future<void> _createV2Tables(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS walls (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        sessionId TEXT NOT NULL,
-        x1 REAL NOT NULL,
-        y1 REAL NOT NULL,
-        x2 REAL NOT NULL,
-        y2 REAL NOT NULL,
-        FOREIGN KEY (sessionId) REFERENCES sessions(id) ON DELETE CASCADE
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS labels (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        sessionId TEXT NOT NULL,
-        x REAL NOT NULL,
-        y REAL NOT NULL,
-        name TEXT NOT NULL,
-        FOREIGN KEY (sessionId) REFERENCES sessions(id) ON DELETE CASCADE
-      )
-    ''');
-  }
+  static const _tables = {
+    'maps': '''
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      createdAt TEXT NOT NULL
+    ''',
+    'floors': '''
+      mapId TEXT NOT NULL,
+      level INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      PRIMARY KEY (mapId, level),
+      FOREIGN KEY (mapId) REFERENCES maps(id) ON DELETE CASCADE
+    ''',
+    'rooms': '''
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      mapId TEXT NOT NULL,
+      floor INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      width REAL NOT NULL,
+      height REAL NOT NULL,
+      FOREIGN KEY (mapId) REFERENCES maps(id) ON DELETE CASCADE
+    ''',
+    // Drawn before version 1.1, when there were no rooms.
+    'walls': '''
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      mapId TEXT NOT NULL,
+      x1 REAL NOT NULL,
+      y1 REAL NOT NULL,
+      x2 REAL NOT NULL,
+      y2 REAL NOT NULL,
+      FOREIGN KEY (mapId) REFERENCES maps(id) ON DELETE CASCADE
+    ''',
+    'labels': '''
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      mapId TEXT NOT NULL,
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      name TEXT NOT NULL,
+      FOREIGN KEY (mapId) REFERENCES maps(id) ON DELETE CASCADE
+    ''',
+    'sessions': '''
+      id TEXT PRIMARY KEY,
+      mapId TEXT NOT NULL,
+      createdAt TEXT NOT NULL,
+      FOREIGN KEY (mapId) REFERENCES maps(id) ON DELETE CASCADE
+    ''',
+    'points': '''
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sessionId TEXT NOT NULL,
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      floor INTEGER NOT NULL DEFAULT 0,
+      rssi INTEGER NOT NULL,
+      connected INTEGER NOT NULL DEFAULT 1,
+      ssid TEXT,
+      bssid TEXT,
+      frequency INTEGER,
+      latency REAL,
+      packetLoss REAL,
+      jitter REAL,
+      timestamp TEXT NOT NULL,
+      FOREIGN KEY (sessionId) REFERENCES sessions(id) ON DELETE CASCADE
+    ''',
+  };
 
-  // ── Sessions ──
+  static const _pointsIndex =
+      'CREATE INDEX idx_points_session ON points(sessionId)';
 
-  /// Store a new survey with its first, empty floor.
-  Future<void> createSession(HeatmapSession session) async {
+  // ── Maps ──
+
+  /// Store a new map with its first, empty floor.
+  Future<void> createMap(SurveyMap map) async {
     final db = await database;
     await db.transaction((txn) async {
-      await txn.insert('sessions', session.toMap());
-      await txn.insert('floors', SurveyFloor.named(session.id, 0).toMap());
+      await txn.insert('maps', map.toMap());
+      await txn.insert('floors', SurveyFloor.named(map.id, 0).toMap());
     });
   }
 
-  Future<List<HeatmapSession>> getSessions() async {
+  /// The newest first.
+  Future<List<SurveyMap>> getMaps() async {
     final db = await database;
-    final rows = await db.rawQuery('''
-      SELECT s.*, COUNT(p.id) as pointCount
-      FROM sessions s
-      LEFT JOIN points p ON p.sessionId = s.id
-      GROUP BY s.id
-      ORDER BY s.createdAt DESC
-    ''');
-    return rows
-        .map((r) => HeatmapSession.fromMap(r,
-            pointCount: (r['pointCount'] as int?) ?? 0))
-        .toList();
+    final rows = await db.query('maps', orderBy: 'createdAt DESC, id ASC');
+    return rows.map(SurveyMap.fromMap).toList();
   }
 
-  Future<HeatmapSession?> getSession(String id) async {
+  Future<SurveyMap?> getMap(String id) async {
     final db = await database;
-    final rows = await db.rawQuery('''
-      SELECT s.*, COUNT(p.id) as pointCount
-      FROM sessions s
-      LEFT JOIN points p ON p.sessionId = s.id
-      WHERE s.id = ?
-      GROUP BY s.id
-    ''', [id]);
-    if (rows.isEmpty) return null;
-    return HeatmapSession.fromMap(rows.first,
-        pointCount: (rows.first['pointCount'] as int?) ?? 0);
+    final rows = await db.query('maps', where: 'id = ?', whereArgs: [id]);
+    return rows.map(SurveyMap.fromMap).firstOrNull;
   }
 
-  Future<void> renameSession(String id, String newName) async {
+  Future<void> renameMap(String id, String name) async {
     final db = await database;
-    await db.update('sessions', {'name': newName},
-        where: 'id = ?', whereArgs: [id]);
+    await db.update('maps', {'name': name}, where: 'id = ?', whereArgs: [id]);
   }
 
-  Future<void> deleteSession(String id) async {
+  /// Delete a map with its surveys and everything else that belongs to it.
+  Future<void> deleteMap(String id) async {
     final db = await database;
     await db.transaction((txn) async {
-      for (final table in ['rooms', 'floors', 'walls', 'labels', 'points']) {
-        await txn.delete(table, where: 'sessionId = ?', whereArgs: [id]);
+      await txn.delete('points',
+          where: 'sessionId IN (SELECT id FROM sessions WHERE mapId = ?)',
+          whereArgs: [id]);
+      for (final table in ['sessions', 'floors', 'rooms', 'walls', 'labels']) {
+        await txn.delete(table, where: 'mapId = ?', whereArgs: [id]);
       }
-      await txn.delete('sessions', where: 'id = ?', whereArgs: [id]);
+      await txn.delete('maps', where: 'id = ?', whereArgs: [id]);
     });
   }
 
   // ── Floors ──
 
-  Future<List<SurveyFloor>> getFloors(String sessionId) async {
+  /// The floors of a map, from the lowest to the highest.
+  Future<List<SurveyFloor>> getFloors(String mapId) async {
     final db = await database;
     final rows = await db.query('floors',
-        where: 'sessionId = ?', whereArgs: [sessionId], orderBy: 'level ASC');
+        where: 'mapId = ?', whereArgs: [mapId], orderBy: 'level ASC');
     return rows.map(SurveyFloor.fromMap).toList();
   }
 
@@ -204,26 +227,43 @@ class HeatmapDatabase {
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  /// Delete a floor with everything on it.
-  Future<void> deleteFloor(String sessionId, int level) async {
+  /// Whether any survey has a reading on a floor.
+  Future<bool> isMeasured(String mapId, int level) async {
+    final db = await database;
+    final rows = await db.query('points',
+        columns: ['id'],
+        where: 'floor = ? '
+            'AND sessionId IN (SELECT id FROM sessions WHERE mapId = ?)',
+        whereArgs: [level, mapId],
+        limit: 1);
+    return rows.isNotEmpty;
+  }
+
+  /// Delete a floor with its rooms and with what surveys measured on it. A
+  /// survey that has nothing left goes too.
+  Future<void> deleteFloor(String mapId, int level) async {
     final db = await database;
     await db.transaction((txn) async {
-      for (final table in ['rooms', 'points']) {
-        await txn.delete(table,
-            where: 'sessionId = ? AND floor = ?',
-            whereArgs: [sessionId, level]);
-      }
+      await txn.delete('points',
+          where: 'floor = ? '
+              'AND sessionId IN (SELECT id FROM sessions WHERE mapId = ?)',
+          whereArgs: [level, mapId]);
+      await txn.delete('sessions',
+          where: 'mapId = ? AND id NOT IN (SELECT sessionId FROM points)',
+          whereArgs: [mapId]);
+      await txn.delete('rooms',
+          where: 'mapId = ? AND floor = ?', whereArgs: [mapId, level]);
       await txn.delete('floors',
-          where: 'sessionId = ? AND level = ?', whereArgs: [sessionId, level]);
+          where: 'mapId = ? AND level = ?', whereArgs: [mapId, level]);
     });
   }
 
   // ── Rooms ──
 
-  Future<List<Room>> getRooms(String sessionId) async {
+  Future<List<Room>> getRooms(String mapId) async {
     final db = await database;
     final rows = await db.query('rooms',
-        where: 'sessionId = ?', whereArgs: [sessionId], orderBy: 'id ASC');
+        where: 'mapId = ?', whereArgs: [mapId], orderBy: 'id ASC');
     return rows.map(Room.fromMap).toList();
   }
 
@@ -244,9 +284,58 @@ class HeatmapDatabase {
     await db.delete('rooms', where: 'id = ?', whereArgs: [id]);
   }
 
-  // ── Points ──
+  // ── Walls and names from before version 1.1 ──
 
-  /// Store a point and return its id.
+  Future<List<WallSegment>> getWalls(String mapId) async {
+    final db = await database;
+    final rows =
+        await db.query('walls', where: 'mapId = ?', whereArgs: [mapId]);
+    return rows.map(WallSegment.fromMap).toList();
+  }
+
+  Future<List<RoomLabel>> getLabels(String mapId) async {
+    final db = await database;
+    final rows =
+        await db.query('labels', where: 'mapId = ?', whereArgs: [mapId]);
+    return rows.map(RoomLabel.fromMap).toList();
+  }
+
+  // ── Surveys ──
+
+  Future<void> createSession(HeatmapSession session) async {
+    final db = await database;
+    await db.insert('sessions', session.toMap());
+  }
+
+  /// The surveys of a map, the newest first. One in which nothing was measured
+  /// is left out.
+  Future<List<HeatmapSession>> getSessions(String mapId) async {
+    final db = await database;
+    final rows = await db.query('sessions',
+        where: 'mapId = ? AND id IN (SELECT sessionId FROM points)',
+        whereArgs: [mapId],
+        orderBy: 'createdAt DESC, id ASC');
+    return rows.map(HeatmapSession.fromMap).toList();
+  }
+
+  Future<HeatmapSession?> getSession(String id) async {
+    final db = await database;
+    final rows = await db.query('sessions', where: 'id = ?', whereArgs: [id]);
+    return rows.map(HeatmapSession.fromMap).firstOrNull;
+  }
+
+  /// Delete a survey with its readings. The map stays.
+  Future<void> deleteSession(String id) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('points', where: 'sessionId = ?', whereArgs: [id]);
+      await txn.delete('sessions', where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  // ── Readings ──
+
+  /// Store a reading and return its id.
   Future<int> addPoint(HeatmapPoint point) async {
     final db = await database;
     return db.insert('points', point.toMap());
@@ -266,21 +355,5 @@ class HeatmapDatabase {
       orderBy: 'timestamp ASC, id ASC',
     );
     return rows.map(HeatmapPoint.fromMap).toList();
-  }
-
-  // ── Walls and labels of surveys from before version 1.1 ──
-
-  Future<List<WallSegment>> getWalls(String sessionId) async {
-    final db = await database;
-    final rows = await db.query('walls',
-        where: 'sessionId = ?', whereArgs: [sessionId]);
-    return rows.map(WallSegment.fromMap).toList();
-  }
-
-  Future<List<RoomLabel>> getLabels(String sessionId) async {
-    final db = await database;
-    final rows = await db.query('labels',
-        where: 'sessionId = ?', whereArgs: [sessionId]);
-    return rows.map(RoomLabel.fromMap).toList();
   }
 }

@@ -9,8 +9,8 @@ import '../../data/models/survey_floor.dart';
 import '../../data/services/floor_plan.dart';
 import '../../data/services/survey_guide.dart';
 import 'floor_painter.dart';
-import 'signal_color.dart';
 import 'survey_parts.dart';
+import 'survey_texts.dart';
 
 /// What was picked in the list of floors.
 sealed class FloorChoice {
@@ -39,12 +39,16 @@ class AddFloor extends FloorChoice {
 
 /// Show all floors, the highest at the top like in a house. Null when nothing
 /// was picked.
+///
+/// With [points], it says how far each floor is. With [canChange], floors can
+/// also be added, renamed and deleted.
 Future<FloorChoice?> showFloorList(
   BuildContext context, {
   required List<SurveyFloor> floors,
   required int selected,
   required List<Room> boxes,
-  required List<HeatmapPoint> points,
+  List<HeatmapPoint>? points,
+  bool canChange = false,
 }) {
   return showModalBottomSheet<FloorChoice>(
     context: context,
@@ -64,14 +68,17 @@ Future<FloorChoice?> showFloorList(
             points,
           ),
       },
+      canChange: canChange,
     ),
   );
 }
 
-/// How far a floor is, like "5 rooms, 3 measured".
+/// How far a floor is, like "5 rooms, 3 measured", or only "5 rooms" without
+/// [points].
 @visibleForTesting
-String roomsMeasured(List<List<Room>> rooms, List<HeatmapPoint> points) {
+String roomsMeasured(List<List<Room>> rooms, List<HeatmapPoint>? points) {
   if (rooms.isEmpty) return 'No rooms yet';
+  if (points == null) return roomsText(rooms.length);
   final measured = rooms.where((r) => readingsIn(r, points) > 0).length;
   if (rooms.length == 1) return measured == 1 ? '1 room, measured' : '1 room';
   return '${rooms.length} rooms, '
@@ -84,11 +91,13 @@ class _FloorList extends StatefulWidget {
 
   /// By the level of the floor.
   final Map<int, String> details;
+  final bool canChange;
 
   const _FloorList({
     required this.floors,
     required this.selected,
     required this.details,
+    required this.canChange,
   });
 
   @override
@@ -132,11 +141,7 @@ class _FloorListState extends State<_FloorList> {
               padding: EdgeInsets.fromLTRB(20, 18, 20, 8),
               child: Text(
                 'Floors',
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: mapInk,
-                ),
+                style: sheetTitleStyle,
               ),
             ),
             Flexible(
@@ -154,19 +159,22 @@ class _FloorListState extends State<_FloorList> {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-              child: IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildAdd('Add floor above', above: true),
-                    const SizedBox(width: 8),
-                    _buildAdd('Add floor below', above: false),
-                  ],
+            if (widget.canChange)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildAdd('Add floor above', above: true),
+                      const SizedBox(width: 8),
+                      _buildAdd('Add floor below', above: false),
+                    ],
+                  ),
                 ),
-              ),
-            ),
+              )
+            else
+              const SizedBox(height: 14),
           ],
         ),
       ),
@@ -210,13 +218,16 @@ class _FloorListState extends State<_FloorList> {
                   ),
                 ),
               ),
-              MoreMenu(
-                tooltip: 'Change ${floor.name}',
-                onRename: () => _pick(RenameFloor(floor)),
-                onDelete: widget.floors.length < 2
-                    ? null
-                    : () => _pick(DeleteFloor(floor)),
-              ),
+              if (widget.canChange)
+                _MoreMenu(
+                  tooltip: 'Change ${floor.name}',
+                  onRename: () => _pick(RenameFloor(floor)),
+                  onDelete: widget.floors.length < 2
+                      ? null
+                      : () => _pick(DeleteFloor(floor)),
+                )
+              else
+                const SizedBox(width: 16),
             ],
           ),
         ),
@@ -245,16 +256,15 @@ class _FloorListState extends State<_FloorList> {
       );
 }
 
-/// Three dots that open a menu to rename or delete something.
-class MoreMenu extends StatelessWidget {
+/// Three dots that open a menu to rename or delete a floor.
+class _MoreMenu extends StatelessWidget {
   final String tooltip;
   final VoidCallback onRename;
 
   /// Null when it cannot be deleted.
   final VoidCallback? onDelete;
 
-  const MoreMenu({
-    super.key,
+  const _MoreMenu({
     required this.tooltip,
     required this.onRename,
     required this.onDelete,
@@ -277,7 +287,7 @@ class MoreMenu extends StatelessWidget {
         if (onDelete != null)
           PopupMenuItem(
             value: onDelete,
-            child: const Text('Delete', style: TextStyle(color: signalWeak)),
+            child: const Text('Delete', style: TextStyle(color: takesAwayRed)),
           ),
       ],
     );

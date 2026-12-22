@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:wifi_measure/app.dart';
 import 'package:wifi_measure/core/theme/app_theme.dart';
 import 'package:wifi_measure/data/models/ping_result.dart';
 import 'package:wifi_measure/data/models/wifi_info.dart';
@@ -16,7 +18,10 @@ import 'package:wifi_measure/features/heatmap/data/models/heatmap_point.dart';
 import 'package:wifi_measure/features/heatmap/data/models/heatmap_session.dart';
 import 'package:wifi_measure/features/heatmap/data/models/room.dart';
 import 'package:wifi_measure/features/heatmap/data/models/survey_floor.dart';
-import 'package:wifi_measure/features/heatmap/presentation/heatmap_tab.dart';
+import 'package:wifi_measure/features/heatmap/data/models/survey_map.dart';
+import 'package:wifi_measure/features/heatmap/presentation/map_screen.dart';
+import 'package:wifi_measure/features/heatmap/presentation/maps_tab.dart';
+import 'package:wifi_measure/features/heatmap/presentation/rooms_screen.dart';
 import 'package:wifi_measure/features/heatmap/presentation/survey_screen.dart';
 import 'package:wifi_measure/features/heatmap/presentation/widgets/floor_painter.dart';
 import 'package:wifi_measure/features/heatmap/presentation/widgets/name_dialogs.dart';
@@ -78,10 +83,10 @@ class _SlowDns extends DnsService {
       ];
 }
 
-Room _room(String survey, int floor, String name, double left, double bottom,
+Room _room(String map, int floor, String name, double left, double bottom,
         double width, double height) =>
     Room(
-        sessionId: survey,
+        mapId: map,
         floor: floor,
         name: name,
         left: left,
@@ -100,20 +105,30 @@ HeatmapPoint _point(String survey, double x, double y, int rssi) =>
         frequency: 5180,
         timestamp: DateTime(2026));
 
-/// 40 surveys. The first ones are extreme.
-Future<MemoryDatabase> _surveys() async {
+/// 40 maps with a survey each, or none. The first ones are extreme.
+Future<MemoryDatabase> _homes() async {
   final db = MemoryDatabase();
   for (var i = 0; i < 40; i++) {
-    await db.createSession(HeatmapSession(
+    await db.createMap(SurveyMap(
         id: '$i',
-        name: i == 0 ? _long : 'Survey 12/${i + 1}',
+        name: i == 0 ? _long : 'Building ${i + 1}',
         createdAt: DateTime(2026, 12, 21)));
+    await db.createSession(HeatmapSession(
+        id: '$i', mapId: '$i', createdAt: DateTime(2026, 12, 21, 23, 59)));
+  }
+  // 30 more surveys of the first one, several on the same day.
+  for (var i = 0; i < 30; i++) {
+    await db.createSession(HeatmapSession(
+        id: 'more$i',
+        mapId: '0',
+        createdAt: DateTime(2026, 11, 30 - i ~/ 2, 10, i)));
+    await db.addPoint(_point('more$i', 0.6 + i % 6 * 2.5, 0.6, -60 - i));
   }
 
   // 9 floors, 30 rooms and 60 readings on one of them.
   for (var level = -2; level <= 6; level++) {
     await db.saveFloor(level == 0
-        ? const SurveyFloor(sessionId: '0', level: 0, name: _long)
+        ? const SurveyFloor(mapId: '0', level: 0, name: _long)
         : SurveyFloor.named('0', level));
   }
   for (var i = 0; i < 30; i++) {
@@ -136,7 +151,7 @@ Future<MemoryDatabase> _surveys() async {
 
   // Everything measured, long names in the result.
   await db.saveFloor(
-      const SurveyFloor(sessionId: '2', level: 0, name: _long));
+      const SurveyFloor(mapId: '2', level: 0, name: _long));
   await db.saveFloor(SurveyFloor.named('2', 1));
   await db.addRoom(_room('2', 0, _long, 0, 0, 4, 4));
   await db.addPoint(_point('2', 2, 2, -83));
@@ -171,12 +186,16 @@ void main() {
       Future<void> Function(WidgetTester tester)? then,
     }) {
       testWidgets('$phone: $name', (tester) async {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('flutter.baseflow.com/permissions/methods'),
+          (call) async => <int, int>{},
+        );
         tester.view.physicalSize = size * 2;
         tester.view.devicePixelRatio = 2;
         tester.platformDispatcher.textScaleFactorTestValue = textScale;
         addTearDown(tester.view.reset);
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        final db = await _surveys();
+        final db = await _homes();
         await tester.pumpWidget(photographed(ProviderScope(
           overrides: [
             wifiInfoServiceProvider.overrideWithValue(_LongWifi()),
@@ -209,13 +228,15 @@ void main() {
           await settle();
         }
         await saveScreen(tester, 'x_${phone}_${name.replaceAll(' ', '_')}');
+        expect(tester.takeException(), isNull);
 
-        // Buttons in the panel are never pushed off the screen. The names to
-        // choose from can scroll.
+        // Buttons in a panel or a dialog are never pushed off the screen. The
+        // names to choose from can scroll, and so can a page.
         for (final type in [FilledButton, OutlinedButton]) {
           final buttons = find.byWidgetPredicate((w) => w.runtimeType == type);
           for (final button in buttons.evaluate()) {
-            if (button.findAncestorWidgetOfExactType<RoomNameChips>() != null) {
+            if (button.findAncestorWidgetOfExactType<NameChip>() != null ||
+                button.findAncestorWidgetOfExactType<ListView>() != null) {
               continue;
             }
             final box = button.renderObject! as RenderBox;
@@ -256,7 +277,11 @@ void main() {
 
     Widget tab(Widget child) => Scaffold(
         backgroundColor: const Color(0xFFF5F5F7), body: SafeArea(child: child));
-    const house = SurveyScreen(sessionId: '0');
+    SurveyScreen survey(String id, {bool viewing = false}) =>
+        SurveyScreen(mapId: id, sessionId: id, viewing: viewing);
+    final house = survey('0');
+    const houseRooms = RoomsScreen(mapId: '0');
+    const houseMap = MapScreen(mapId: '0');
 
     Future<void> tap(WidgetTester tester, Finder finder) async {
       await tester.tap(finder);
@@ -279,47 +304,78 @@ void main() {
     check('diagnostics', tab(const DiagnosticsScreen()));
     check('diagnostics further down', tab(const DiagnosticsScreen()),
         then: (t) => t.drag(find.byType(ListView), const Offset(0, -2000)));
-    check('list', tab(const HeatmapTab()));
-    check('about', tab(const AboutScreen()));
+    check('about', const AboutScreen());
+
+    // The sections with their bar.
+    check('app', const MainScreen());
+    check('app maps', const MainScreen(),
+        then: (t) => tap(t, find.text('Maps')));
+
+    check('maps', tab(const MapsTab()));
+    check('maps end', tab(const MapsTab()), then: (t) async {
+      for (var i = 0; i < 20; i++) {
+        await t.drag(find.byType(ListView), const Offset(0, -900));
+        await t.pump(const Duration(milliseconds: 300));
+      }
+      // The button covers none of the last map.
+      final menu = t.getRect(find.byTooltip('Rename or delete Building 40'));
+      expect(menu.overlaps(t.getRect(find.byType(FilledButton))), isFalse);
+    });
+    check('new map', tab(const MapsTab()),
+        then: (t) => tap(t, find.text('New map')));
+    check('new map typed', tab(const MapsTab()), then: (t) async {
+      await tap(t, find.text('New map'));
+      await t.ensureVisible(find.text('Another name'));
+      await tap(t, find.text('Another name'));
+      await t.enterText(find.byType(TextField), _long);
+    });
+    check('map menu', tab(const MapsTab()),
+        then: (t) => tap(t, find.byTooltip('Rename or delete $_long')));
+    check('delete map', tab(const MapsTab()), then: (t) async {
+      await tap(t, find.byTooltip('Rename or delete $_long'));
+      await tap(t, find.text('Delete map'));
+    });
+    check('map', houseMap);
+    check('map surveys', houseMap,
+        then: (t) => t.drag(find.byType(ListView), const Offset(0, -500)));
+    check('map of a building', const MapScreen(mapId: '1'));
+    check('map without rooms', const MapScreen(mapId: '5'));
 
     check('house', house);
     check('house reading', house, then: (t) => t.tapAt(t.getCenter(plan)));
-    Future<void> openRooms(WidgetTester tester) =>
-        tap(tester, find.text('Rooms'));
-    check('house rooms', house, then: openRooms);
-    check('house room', house, then: (t) async {
-      await openRooms(t);
-      await t.tapAt(t.getCenter(plan));
-    });
-    check('house new room', house, then: (t) async {
-      await openRooms(t);
-      await tap(t, find.text('Add room'));
-    });
-    check('long neighbor', const SurveyScreen(sessionId: '3'), then: (t) async {
-      await openRooms(t);
-      await tap(t, find.text('Add room'));
-    });
-    check('building rooms', const SurveyScreen(sessionId: '1'), then: openRooms);
-    check('empty new room', const SurveyScreen(sessionId: '5'),
-        then: (t) => tap(t, find.text('Add room')));
+    check('house view', survey('0', viewing: true));
+    check('house leave', house, then: (t) => tap(t, find.byTooltip('Back')));
     check('house floors', house, then: openFloors);
-    check('house floor menu', house, then: (t) async {
+    check('building leave', survey('1'),
+        then: (t) => tap(t, find.byTooltip('Back')));
+    check('house rooms', houseRooms);
+    check('house room', houseRooms, then: (t) => t.tapAt(t.getCenter(plan)));
+    check('house new room', houseRooms,
+        then: (t) => tap(t, find.text('Add room')));
+    check('long neighbor', const RoomsScreen(mapId: '3'),
+        then: (t) => tap(t, find.text('Add room')));
+    check('building rooms', const RoomsScreen(mapId: '1'));
+    check('empty rooms', const RoomsScreen(mapId: '5'));
+    check('empty new room', const RoomsScreen(mapId: '5'),
+        then: (t) => tap(t, find.text('Add room')));
+    check('house rooms floors', houseRooms, then: openFloors);
+    check('house floor menu', houseRooms, then: (t) async {
       await openFloors(t);
       await tap(t, find.byTooltip('Change $_long'));
     });
-    check('house delete floor', house, then: (t) async {
+    check('house delete floor', houseRooms, then: (t) async {
       await openFloors(t);
       await tap(t, find.byTooltip('Change $_long'));
       await tap(t, find.text('Delete'));
     });
-    check('building', const SurveyScreen(sessionId: '1'));
-    check('building measuring', const SurveyScreen(sessionId: '1'),
+    check('building', survey('1'));
+    check('building measuring', survey('1'),
         then: (t) => t.tapAt(t.getCenter(plan)));
-    check('building without name', const SurveyScreen(sessionId: '1'),
+    check('building without name', survey('1'),
         then: (t) => tap(t, find.text('Next room')));
-    check('result', const SurveyScreen(sessionId: '2'));
-    check('long next room', const SurveyScreen(sessionId: '3'),
+    check('result', survey('2', viewing: true));
+    check('long next room', survey('3'),
         then: (t) => t.tapAt(t.getCenter(plan) - Offset(t.getSize(plan).height / 8, 0)));
-    check('empty', const SurveyScreen(sessionId: '5'));
+    check('empty', survey('5'));
   }
 }

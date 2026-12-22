@@ -14,13 +14,14 @@ class ChangelogEntry {
 const changelog = <ChangelogEntry>[
   ChangelogEntry(
     version: '1.1.0',
-    date: '2026-12-21',
+    date: '2026-12-22',
     changes: [
-      'Heatmap: add your rooms and tap where you stand to measure',
-      'Heatmap: the app takes you from room to room and shows the weakest spot',
-      'Heatmap: as many floors as your home has',
-      'Heatmap: colors fade where nothing was measured nearby',
-      'Heatmap: spots without WiFi are marked',
+      'Maps: add your rooms once and measure in them as often as you like',
+      'Maps: tap where you stand, on as many floors as your home has',
+      'Maps: the app takes you from room to room and shows the weakest spot',
+      'Maps: colors fade where nothing was measured nearby',
+      'Maps: your old surveys are here too, each as a map of its own',
+      'New bar at the bottom, with the dashboard in the middle',
       'WiFi without internet no longer shows as disconnected',
       'Packet loss counts the last 100 pings',
       'Correct names for WPA3 networks and WiFi standards',

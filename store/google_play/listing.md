@@ -17,14 +17,15 @@ LIVE DASHBOARD
 - A stability score that shows how much the connection varies
 - Tap any value to read what it means
 
-HEATMAP OF YOUR HOME
-- Add your rooms with a tap, on as many floors as you have
+A MAP OF YOUR HOME
+- Add your rooms once, on as many floors as you have
 - Go from room to room, tap where you stand and wait 6 seconds
-- Measure as many places in a room as you like
+- Measure as many spots in a room as you like
 - Colors show where the signal is strong, weak or missing
-- Where nothing was measured the colors fade, so you see what is still open
+- Where nothing was measured the colors fade, so you see what's still open
+- Measure again any time, for example after you moved the router
 
-The sizes do not have to be exact. The map is an estimate between the places you measured, and it does not know what your walls are made of.
+The sizes don't have to be exact. The colors between the spots you measured are an estimate, and the app doesn't know what your walls are made of.
 
 NETWORK DETAILS
 - Security type, WiFi standard, channel and band
@@ -33,7 +34,7 @@ NETWORK DETAILS
 
 PRIVACY
 - No account, no ads, no tracking
-- Your surveys stay on your phone
+- Your maps and surveys stay on your phone
 - To measure latency, the app pings a public Google server
 
 ## Category

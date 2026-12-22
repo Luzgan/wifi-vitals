@@ -200,29 +200,30 @@ void main() {
       debugPrint('✓ Diagnostics: DNS resolution bars rendered');
     });
 
-    testWidgets('Heatmap: a new survey starts with drawing', (tester) async {
+    testWidgets('Maps: a new map starts with adding rooms', (tester) async {
       await tester.pumpWidget(buildTestApp());
       await pumpFor(tester, const Duration(seconds: 3));
 
-      await tester.tap(find.text('Heatmap'));
+      await tester.tap(find.text('Maps'));
       await pumpFor(tester, const Duration(seconds: 2));
-      expect(find.text('No surveys yet'), findsOneWidget);
+      expect(find.text('Map your home'), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.add_rounded));
+      await tester.tap(find.text('New map'));
+      await pumpFor(tester, const Duration(seconds: 1));
+      await tester.tap(find.text('Create map'));
       await pumpFor(tester, const Duration(seconds: 2));
       expect(find.text('Add your first room'), findsNWidgets(2));
 
-      await tester.tap(find.byTooltip('Back'));
+      await tester.tap(find.byTooltip('Back').last);
       await pumpFor(tester, const Duration(seconds: 2));
-      expect(find.text('No surveys yet'), findsOneWidget);
+      expect(find.text('Map your home'), findsOneWidget);
     });
 
     testWidgets('About screen content and changelog', (tester) async {
       await tester.pumpWidget(buildTestApp());
       await pumpFor(tester, const Duration(seconds: 3));
 
-      // Navigate to About
-      await tester.tap(find.text('About'));
+      await tester.tap(find.byTooltip('About the app'));
       await pumpFor(tester, const Duration(seconds: 2));
 
       expect(find.text('About the app'), findsOneWidget);
@@ -249,56 +250,27 @@ void main() {
       await pumpFor(tester, const Duration(seconds: 1));
     });
 
-    testWidgets('Full swipe navigation across all tabs', (tester) async {
+    testWidgets('Swipes go to all sections', (tester) async {
       await tester.pumpWidget(buildTestApp());
       await pumpFor(tester, const Duration(seconds: 4));
 
-      // Start on Dashboard — verify connected state
-      expect(find.text('TestNetwork-5G'), findsWidgets);
-      debugPrint('✓ Swipe: starting on Dashboard (connected)');
-
-      // Swipe left → Diagnostics
-      await tester.fling(
-        find.byType(PageView),
-        const Offset(-300, 0),
-        1000,
-      );
-      await pumpFor(tester, const Duration(seconds: 2));
-      expect(find.text('NETWORK'), findsOneWidget);
-      debugPrint('✓ Swipe: → Diagnostics');
-
-      // Swipe left → Heatmap
-      await tester.fling(
-        find.byType(PageView),
-        const Offset(-300, 0),
-        1000,
-      );
-      await pumpFor(tester, const Duration(seconds: 1));
-      expect(find.text('No surveys yet'), findsOneWidget);
-      debugPrint('✓ Swipe: → Heatmap');
-
-      // Swipe left → About
-      await tester.fling(
-        find.byType(PageView),
-        const Offset(-300, 0),
-        1000,
-      );
-      await pumpFor(tester, const Duration(seconds: 1));
-      expect(find.text('About the app'), findsOneWidget);
-      debugPrint('✓ Swipe: → About');
-
-      // Swipe right 3 times → back to Dashboard
-      for (var i = 0; i < 3; i++) {
-        await tester.fling(
-          find.byType(PageView),
-          const Offset(300, 0),
-          1000,
-        );
-        await pumpFor(tester, const Duration(milliseconds: 500));
+      Future<void> swipe(double dx) async {
+        await tester.fling(find.byType(PageView), Offset(dx, 0), 1000);
+        await pumpFor(tester, const Duration(seconds: 2));
       }
 
+      // The dashboard is in the middle.
       expect(find.text('TestNetwork-5G'), findsWidgets);
-      debugPrint('✓ Swipe: ← back to Dashboard');
+      await swipe(-300);
+      expect(find.text('NETWORK'), findsOneWidget);
+      debugPrint('✓ Swipe: → Diagnostics');
+      await swipe(300);
+      await swipe(300);
+      expect(find.text('Map your home'), findsOneWidget);
+      debugPrint('✓ Swipe: ← Maps');
+      await swipe(-300);
+      expect(find.text('TestNetwork-5G'), findsWidgets);
+      debugPrint('✓ Swipe: back to Dashboard');
     });
   });
 

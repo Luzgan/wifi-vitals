@@ -1,6 +1,6 @@
 # WiFi Vitals
 
-A Flutter app for Android that measures a WiFi connection, explains the numbers and draws a map of the signal in a home. It also builds for iPhone, but Apple gives apps no signal strength, so the signal rating and the heatmap do not work there.
+A Flutter app for Android that measures a WiFi connection, explains the numbers and draws a map of the signal in a home. It also builds for iPhone, but Apple gives apps no signal strength, so the signal rating and the surveys do not work there.
 
 ## What It Does
 
@@ -12,8 +12,9 @@ A Flutter app for Android that measures a WiFi connection, explains the numbers 
 
 Every metric card is tappable — shows a rich explanation popup with highlighted values and a horizontal range gauge showing where your current reading falls within Excellent/Good/Fair/Poor zones.
 
-**Heatmap** — a map of the signal at home:
-- Add rooms with the + at every free wall, on as many floors as needed
+**Maps** — the signal at home, room by room:
+- Make a map once: a name, and rooms added with the + at every free wall, on as many floors as needed
+- Start a survey from the map as often as you like, for example before and after moving the router. The map keeps all of them
 - The app leads from room to room: stand somewhere, tap that place on the plan, wait 6 seconds. Measure as many places in a room as you like, and go on when you want
 - Colors spread from the measured places and fade out where nothing was measured nearby. Walls make a reading say less about the other side
 - At the end it names the weakest place and the rooms without a reading
@@ -25,7 +26,7 @@ Every metric card is tappable — shows a rich explanation popup with highlighte
 - Channel congestion (count of nearby networks on overlapping channels)
 - DNS resolution latency (google.com, cloudflare.com, amazon.com)
 
-**About** — app info and support:
+**About** — app info and support, behind the (i) at the top:
 - Version display (read from build config at runtime)
 - Changelog with version history (newest first, shown in a bottom sheet)
 - Project description
@@ -49,7 +50,7 @@ Riverpod Providers
     │
     ▼
 Widget Layer
-    │  Dashboard · Diagnostics · About
+    │  Maps · Dashboard · Diagnostics
 ```
 
 ### Native layer
@@ -116,7 +117,7 @@ The content model uses a sealed class (`ExplanationItem`) with two variants: `Ex
 ## UI Details
 
 - Material 3 with Inter font, blue-purple accent gradient
-- Four tabs: Dashboard, Diagnostics, Heatmap and About (PageView with sliding indicator)
+- Three sections in a bar at the bottom: Maps, Dashboard and Diagnostics. A swipe changes them too. The app opens with the Dashboard
 - `IntrinsicHeight` on all metric tile rows for consistent card heights
 - Mini bar charts auto-scale to the current data range (data-relative, not fixed)
 - 2-tick grace period before showing "WiFi disconnected" (avoids flash on slow first poll)
@@ -153,7 +154,7 @@ Target device: Samsung Galaxy A36, Android 16 (API 36). Samsung Auto Blocker mus
 | `flutter_riverpod` | State management |
 | `dart_ping` | ICMP latency measurement |
 | `freezed` | Immutable data models |
-| `sqflite` | Surveys on the phone |
+| `sqflite` | Maps and surveys on the phone |
 | `permission_handler` | Runtime permission requests |
 | `package_info_plus` | App version display |
 | `url_launcher` | Ko-fi link in About screen |
@@ -164,6 +165,6 @@ Target device: Samsung Galaxy A36, Android 16 (API 36). Samsung Auto Blocker mus
 flutter test
 ```
 
-The survey tests add rooms and measure on the real screen, and store into a real SQLite database. `test/extremes_test.dart` shows every screen with very long names, 9 floors, 30 rooms, a small phone, large text and a phone on its side. The screen tests store pictures in `build/screens`.
+The survey tests make a map, add rooms and measure on the real screen, and store into a real SQLite database. `test/extremes_test.dart` shows every screen with very long names, 40 maps, 9 floors, 30 rooms, a small phone, large text and a phone on its side. The screen tests store pictures in `build/screens`.
 
 GitHub Actions runs the analyzer, the tests and both builds on every push, with the Flutter version set in `.github/workflows/ci.yml`. Each run keeps the debug APK and the pictures for 14 days. A tag like `v1.1.0` builds the signed bundle and uploads it to Google Play as a draft for internal testing.

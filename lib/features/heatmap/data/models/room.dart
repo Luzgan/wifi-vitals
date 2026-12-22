@@ -6,7 +6,7 @@ import 'dart:math' as math;
 /// are one room, which is how an L-shaped room is made.
 class Room {
   final int? id;
-  final String sessionId;
+  final String mapId;
 
   /// Level of the floor the room is on.
   final int floor;
@@ -18,7 +18,7 @@ class Room {
 
   const Room({
     this.id,
-    required this.sessionId,
+    required this.mapId,
     required this.floor,
     this.name = '',
     required this.left,
@@ -33,11 +33,11 @@ class Room {
     double y1,
     double x2,
     double y2, {
-    required String sessionId,
+    required String mapId,
     required int floor,
   }) =>
       Room(
-        sessionId: sessionId,
+        mapId: mapId,
         floor: floor,
         left: math.min(x1, x2),
         bottom: math.min(y1, y2),
@@ -76,7 +76,7 @@ class Room {
   }) =>
       Room(
         id: id ?? this.id,
-        sessionId: sessionId,
+        mapId: mapId,
         floor: floor,
         name: name ?? this.name,
         left: left ?? this.left,
@@ -86,7 +86,7 @@ class Room {
       );
 
   Map<String, dynamic> toMap() => {
-        'sessionId': sessionId,
+        'mapId': mapId,
         'floor': floor,
         'name': name,
         'x': left,
@@ -97,7 +97,7 @@ class Room {
 
   factory Room.fromMap(Map<String, dynamic> map) => Room(
         id: map['id'] as int?,
-        sessionId: map['sessionId'] as String,
+        mapId: map['mapId'] as String,
         floor: map['floor'] as int,
         name: map['name'] as String,
         left: (map['x'] as num).toDouble(),

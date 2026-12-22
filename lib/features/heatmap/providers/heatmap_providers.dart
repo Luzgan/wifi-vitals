@@ -1,6 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/heatmap_database.dart';
+import '../data/models/heatmap_point.dart';
 import '../data/models/heatmap_session.dart';
+import '../data/models/room.dart';
+import '../data/models/survey_floor.dart';
+import '../data/models/survey_map.dart';
+import '../data/models/wall_segment.dart';
+import '../data/services/floor_plan.dart';
 import '../data/services/survey_guide.dart';
 
 final heatmapDatabaseProvider = Provider((ref) => HeatmapDatabase());
@@ -8,54 +14,90 @@ final heatmapDatabaseProvider = Provider((ref) => HeatmapDatabase());
 /// Whether a survey is on the screen. Nothing else measures meanwhile.
 final surveyOpenProvider = StateProvider<bool>((ref) => false);
 
-/// A survey in the list, and how far it is.
+/// A survey and what it found out.
 typedef SurveyEntry = ({
   HeatmapSession session,
-  int floors,
-  int rooms,
-  int measuredRooms,
+  List<HeatmapPoint> points,
+  SurveyResult result,
 });
 
-final heatmapSessionsProvider =
-    StateNotifierProvider<HeatmapSessionsNotifier, List<SurveyEntry>>((ref) {
-  return HeatmapSessionsNotifier(ref.watch(heatmapDatabaseProvider));
+/// A map with everything that belongs to it.
+class MapEntry {
+  final SurveyMap map;
+
+  /// From the lowest to the highest.
+  final List<SurveyFloor> floors;
+  final List<Room> rooms;
+
+  /// From maps made before version 1.1.
+  final List<WallSegment> oldWalls;
+
+  /// The newest first.
+  final List<HeatmapSession> sessions;
+
+  const MapEntry({
+    required this.map,
+    required this.floors,
+    required this.rooms,
+    required this.oldWalls,
+    required this.sessions,
+  });
+
+  /// Boxes that are parts of one room count once.
+  int get roomCount => {for (final room in rooms) room.floor}
+      .map((floor) =>
+          joinRooms(rooms.where((r) => r.floor == floor).toList()).length)
+      .fold(0, (sum, count) => sum + count);
+
+  /// Whether there is anything to measure in.
+  bool get hasPlan => rooms.isNotEmpty || oldWalls.isNotEmpty;
+}
+
+/// All maps, the newest first.
+final mapsProvider = FutureProvider<List<MapEntry>>((ref) async {
+  final db = ref.watch(heatmapDatabaseProvider);
+  final maps = await db.getMaps();
+  return Future.wait(maps.map((map) => _entryOf(db, map)));
 });
 
-class HeatmapSessionsNotifier extends StateNotifier<List<SurveyEntry>> {
-  final HeatmapDatabase _db;
+/// One map. Null when it does not exist.
+final mapProvider =
+    FutureProvider.autoDispose.family<MapEntry?, String>((ref, id) async {
+  final db = ref.watch(heatmapDatabaseProvider);
+  final map = await db.getMap(id);
+  return map == null ? null : _entryOf(db, map);
+});
 
-  HeatmapSessionsNotifier(this._db) : super([]) {
-    load();
-  }
-
-  Future<void> load() async {
-    final sessions = await _db.getSessions();
-    final entries = await Future.wait(sessions.map(_entryOf));
-    if (mounted) state = entries;
-  }
-
-  Future<SurveyEntry> _entryOf(HeatmapSession session) async {
-    final floors = await _db.getFloors(session.id);
-    final result = SurveyResult.of(
-      floors: floors,
-      boxes: await _db.getRooms(session.id),
-      points: await _db.getPoints(session.id),
-    );
+/// The surveys of a map, the newest first.
+final surveysProvider = FutureProvider.autoDispose
+    .family<List<SurveyEntry>, String>((ref, mapId) async {
+  final db = ref.watch(heatmapDatabaseProvider);
+  final entry = await ref.watch(mapProvider(mapId).future);
+  if (entry == null) return const [];
+  return Future.wait(entry.sessions.map((session) async {
+    final points = await db.getPoints(session.id);
     return (
       session: session,
-      floors: floors.length,
-      rooms: result.rooms,
-      measuredRooms: result.rooms - result.missing.length,
+      points: points,
+      result: SurveyResult.of(
+        floors: entry.floors,
+        boxes: entry.rooms,
+        points: points,
+      ),
     );
-  }
+  }));
+});
 
-  Future<void> renameSession(String id, String name) async {
-    await _db.renameSession(id, name);
-    await load();
-  }
+Future<MapEntry> _entryOf(HeatmapDatabase db, SurveyMap map) async => MapEntry(
+      map: map,
+      floors: await db.getFloors(map.id),
+      rooms: await db.getRooms(map.id),
+      oldWalls: await db.getWalls(map.id),
+      sessions: await db.getSessions(map.id),
+    );
 
-  Future<void> deleteSession(String id) async {
-    await _db.deleteSession(id);
-    if (mounted) state = state.where((e) => e.session.id != id).toList();
-  }
+/// Read all maps again after something was changed.
+void refreshMaps(WidgetRef ref) {
+  ref.invalidate(mapsProvider);
+  ref.invalidate(mapProvider);
 }

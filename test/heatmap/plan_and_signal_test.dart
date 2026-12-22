@@ -13,7 +13,7 @@ import 'package:wifi_measure/features/heatmap/presentation/widgets/name_dialogs.
 Room _room(String name, double left, double bottom, double width,
         double height) =>
     Room(
-      sessionId: 's',
+      mapId: 's',
       floor: 0,
       name: name,
       left: left,

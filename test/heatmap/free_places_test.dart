@@ -10,7 +10,7 @@ import 'package:wifi_measure/features/heatmap/presentation/widgets/plus_buttons.
 Room _room(double left, double bottom, double width, double height,
         [String name = 'A']) =>
     Room(
-        sessionId: 's',
+        mapId: 's',
         floor: 0,
         name: name,
         left: left,

@@ -1,6 +1,6 @@
 /// A floor of a home.
 class SurveyFloor {
-  final String sessionId;
+  final String mapId;
 
   /// 0 for the first floor drawn, 1 for the one above it, -1 for the one
   /// below. Rooms and readings refer to it.
@@ -8,12 +8,12 @@ class SurveyFloor {
   final String name;
 
   const SurveyFloor({
-    required this.sessionId,
+    required this.mapId,
     required this.level,
     required this.name,
   });
 
-  SurveyFloor.named(this.sessionId, this.level) : name = defaultName(level);
+  SurveyFloor.named(this.mapId, this.level) : name = defaultName(level);
 
   static String defaultName(int level) => switch (level) {
         0 => 'Ground floor',
@@ -28,10 +28,10 @@ class SurveyFloor {
       };
 
   Map<String, dynamic> toMap() =>
-      {'sessionId': sessionId, 'level': level, 'name': name};
+      {'mapId': mapId, 'level': level, 'name': name};
 
   factory SurveyFloor.fromMap(Map<String, dynamic> map) => SurveyFloor(
-        sessionId: map['sessionId'] as String,
+        mapId: map['mapId'] as String,
         level: map['level'] as int,
         name: map['name'] as String,
       );

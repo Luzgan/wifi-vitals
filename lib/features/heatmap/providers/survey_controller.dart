@@ -8,6 +8,7 @@ import '../data/models/heatmap_session.dart';
 import '../data/models/room.dart';
 import '../data/models/room_label.dart';
 import '../data/models/survey_floor.dart';
+import '../data/models/survey_map.dart';
 import '../data/models/wall_segment.dart';
 import '../data/services/spot_reading.dart';
 import 'heatmap_providers.dart';
@@ -18,7 +19,10 @@ typedef Measuring = ({double x, double y, Duration elapsed});
 class SurveyState {
   final bool loading;
 
-  /// Null while loading, and when the survey does not exist.
+  /// Null while loading, and when the map does not exist.
+  final SurveyMap? map;
+
+  /// Null while the rooms of the map are changed.
   final HeatmapSession? session;
 
   /// From the lowest to the highest.
@@ -31,7 +35,7 @@ class SurveyState {
   final List<Room> rooms;
   final List<HeatmapPoint> points;
 
-  /// From surveys made before version 1.1, always on floor 0.
+  /// From maps made before version 1.1, always on floor 0.
   final List<WallSegment> oldWalls;
   final List<RoomLabel> oldLabels;
 
@@ -39,6 +43,7 @@ class SurveyState {
 
   const SurveyState({
     this.loading = true,
+    this.map,
     this.session,
     this.floors = const [],
     this.floor = 0,
@@ -58,6 +63,7 @@ class SurveyState {
   }) =>
       SurveyState(
         loading: loading,
+        map: map,
         session: session,
         floors: floors ?? this.floors,
         floor: floor ?? this.floor,
@@ -76,18 +82,23 @@ class SurveyState {
   List<RoomLabel> oldLabelsOn(int level) => level == 0 ? oldLabels : const [];
 }
 
+/// What is on the screen: a survey of a map, or without one the map itself, to
+/// change its rooms.
+typedef OpenPlan = ({String mapId, String? sessionId});
+
 final surveyProvider = StateNotifierProvider.autoDispose
-    .family<SurveyController, SurveyState, String>((ref, id) {
+    .family<SurveyController, SurveyState, OpenPlan>((ref, plan) {
   return SurveyController(
-    id: id,
+    plan: plan,
     db: ref.watch(heatmapDatabaseProvider),
     wifi: ref.watch(wifiInfoServiceProvider),
   );
 });
 
-/// One survey: its floors, rooms and readings. Every change is stored at once.
+/// The floors and rooms of a map, and the readings of one of its surveys.
+/// Every change is stored at once.
 class SurveyController extends StateNotifier<SurveyState> {
-  final String id;
+  final OpenPlan plan;
   final HeatmapDatabase db;
   final WifiInfoService wifi;
 
@@ -95,31 +106,49 @@ class SurveyController extends StateNotifier<SurveyState> {
   /// ends itself.
   int _run = 0;
 
-  SurveyController({required this.id, required this.db, required this.wifi})
-      : super(const SurveyState()) {
+  SurveyController({
+    required this.plan,
+    required this.db,
+    required this.wifi,
+  }) : super(const SurveyState()) {
     _load();
   }
 
   Future<void> _load() async {
-    final session = await db.getSession(id);
-    final floors = await db.getFloors(id);
-    final rooms = await db.getRooms(id);
-    final points = await db.getPoints(id);
-    final walls = await db.getWalls(id);
-    final labels = await db.getLabels(id);
+    final (:mapId, :sessionId) = plan;
+    final map = await db.getMap(mapId);
+    final session = sessionId == null ? null : await db.getSession(sessionId);
+    final floors = await db.getFloors(mapId);
+    final rooms = await db.getRooms(mapId);
+    final points = sessionId == null
+        ? const <HeatmapPoint>[]
+        : await db.getPoints(sessionId);
+    final walls = await db.getWalls(mapId);
+    final labels = await db.getLabels(mapId);
     if (!mounted) return;
     state = SurveyState(
       loading: false,
+      map: map,
       session: session,
       floors: floors,
-      floor: floors.any((f) => f.level == 0) || floors.isEmpty
-          ? 0
-          : floors.first.level,
+      floor: _firstFloor(floors, rooms),
       rooms: rooms,
       points: points,
       oldWalls: walls,
       oldLabels: labels,
     );
+  }
+
+  /// The ground floor, unless there is nothing to measure on it.
+  int _firstFloor(List<SurveyFloor> floors, List<Room> rooms) {
+    final useful = floors.where((f) =>
+        plan.sessionId == null ||
+        rooms.isEmpty ||
+        rooms.any((r) => r.floor == f.level));
+    if (useful.isEmpty) return 0;
+    return useful
+        .map((f) => f.level)
+        .reduce((a, b) => b.abs() < a.abs() ? b : a);
   }
 
   // ── Floors ──
@@ -132,7 +161,7 @@ class SurveyController extends StateNotifier<SurveyState> {
   Future<void> addFloor({required bool above}) async {
     final level =
         above ? state.floors.last.level + 1 : state.floors.first.level - 1;
-    final floor = SurveyFloor.named(id, level);
+    final floor = SurveyFloor.named(plan.mapId, level);
     await db.saveFloor(floor);
     if (!mounted) return;
     cancelMeasuring();
@@ -143,7 +172,7 @@ class SurveyController extends StateNotifier<SurveyState> {
   }
 
   Future<void> renameFloor(int level, String name) async {
-    final floor = SurveyFloor(sessionId: id, level: level, name: name);
+    final floor = SurveyFloor(mapId: plan.mapId, level: level, name: name);
     await db.saveFloor(floor);
     if (!mounted) return;
     state = state.copyWith(floors: [
@@ -151,11 +180,12 @@ class SurveyController extends StateNotifier<SurveyState> {
     ]);
   }
 
-  /// Delete a floor with its rooms and readings. The last one stays.
+  /// Delete a floor with its rooms, and what all surveys measured there. The
+  /// last one stays.
   Future<void> deleteFloor(int level) async {
     if (state.floors.length < 2) return;
     cancelMeasuring();
-    await db.deleteFloor(id, level);
+    await db.deleteFloor(plan.mapId, level);
     if (!mounted) return;
     final floors = state.floors.where((f) => f.level != level).toList();
     final closest = floors.reduce((a, b) =>
@@ -197,6 +227,7 @@ class SurveyController extends StateNotifier<SurveyState> {
   ///
   /// Returns the stored reading, or null when it was canceled.
   Future<HeatmapPoint?> measure(double x, double y) async {
+    final sessionId = plan.sessionId!;
     final run = ++_run;
     final floor = state.floor;
     final readings = <WifiInfo?>[];
@@ -217,7 +248,7 @@ class SurveyController extends StateNotifier<SurveyState> {
 
     final point = SpotReading.average(
       readings,
-      sessionId: id,
+      sessionId: sessionId,
       floor: floor,
       x: x,
       y: y,

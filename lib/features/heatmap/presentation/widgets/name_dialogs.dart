@@ -127,7 +127,7 @@ class RoomNameChips extends StatelessWidget {
         for (final name in common) _chip(name, name),
         for (final name in neighbors) _chip('Part of $name', name),
         if (isOwn) _chip(room.name, room.name),
-        _NameChip(
+        NameChip(
           label: 'Other name',
           selected: false,
           onTap: () => _askOther(context),
@@ -136,19 +136,21 @@ class RoomNameChips extends StatelessWidget {
     );
   }
 
-  Widget _chip(String label, String name) => _NameChip(
+  Widget _chip(String label, String name) => NameChip(
         label: label,
         selected: room.name == name,
         onTap: () => onPicked(name),
       );
 }
 
-class _NameChip extends StatelessWidget {
+/// A name that can be picked with a tap.
+class NameChip extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
-  const _NameChip({
+  const NameChip({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,

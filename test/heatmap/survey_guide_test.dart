@@ -11,7 +11,7 @@ int _id = 0;
 /// A room of 3 x 3 m, the n-th in a row.
 Room _room(String name, int n, {int floor = 0}) => Room(
       id: ++_id,
-      sessionId: 's',
+      mapId: 's',
       floor: floor,
       name: name,
       left: n * 3,
@@ -100,13 +100,12 @@ void main() {
       _room('Attic', 0, floor: 2),
     ];
     String next(int floor, List<HeatmapPoint> points,
-            {List<int> levels = const [-1, 0, 2], Set<int> skipped = const {}}) =>
+            {List<int> levels = const [-1, 0, 2]}) =>
         _next(SurveyGuide.of(
           floors: _floors(levels),
           boxes: house,
           points: points,
           floor: floor,
-          skippedFloors: skipped,
         ));
 
     test('go up first, then to the lowest that is open', () {
@@ -115,10 +114,10 @@ void main() {
       expect(next(2, [_in(0, floor: 2)]), 'Basement');
     });
 
-    test('one without rooms is offered until it was looked at', () {
+    test('one without rooms is passed over', () {
+      expect(next(0, [_in(0)], levels: [-1, 0, 1, 2]), '2nd floor');
       final all = [_in(0), _in(0, floor: 2), _in(0, floor: -1)];
-      expect(next(0, all, levels: [-1, 0, 1, 2]), '1st floor');
-      expect(next(0, all, levels: [-1, 0, 1, 2], skipped: {1}), 'result');
+      expect(next(0, all, levels: [-1, 0, 1, 2]), 'result');
     });
 
     test('a floor without rooms has nobody in a room', () {
@@ -133,7 +132,7 @@ void main() {
     final hall = [
       Room(
           id: 90,
-          sessionId: 's',
+          mapId: 's',
           floor: 0,
           name: 'Hall',
           left: 0,
@@ -166,6 +165,7 @@ void main() {
       expect(result.weakestFloor!.level, 0);
       expect(result.missing.map((r) => r.first.name), ['C', 'Office']);
       expect(result.isComplete, isFalse);
+      expect((result.measuredRooms, result.rooms, result.spots), (2, 4, 2));
     });
 
     test('a place without WiFi is the weakest', () {

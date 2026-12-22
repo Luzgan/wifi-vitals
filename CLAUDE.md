@@ -1,20 +1,22 @@
 # WiFi Vitals
 
-Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. Provides a real-time dashboard with signal strength, latency, jitter, and packet loss — plus a heatmap: add the rooms, tap where you stand, see the signal room by room.
+Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. Provides a real-time dashboard with signal strength, latency, jitter, and packet loss — plus maps: add the rooms of a home once, measure in them as often as needed, see the signal room by room.
 
 ## What the App Does
 
+Three sections in the bar at the bottom: Maps, Dashboard, Diagnostics. The app opens with the Dashboard, in the middle.
+
 - **Dashboard** — Live WiFi metrics (RSSI, latency, jitter, packet loss) with history charts and a signal quality hero widget
-- **Heatmap** — Survey of a home: add rooms on one or more floors with the + at every free wall, tap the place you stand on, the app measures there for 6 seconds. A panel leads from room to room, but only the user decides when to go on. Colors spread from the readings and fade out where nothing was measured nearby. No sensors: counting steps was removed in 1.1, because steps at home are not equal. How it works: `HEATMAP.md`, keep it in step with the code
+- **Maps** — A map has a name, floors and rooms and is kept. Rooms are added with the + at every free wall. Every survey starts from a map and belongs to it: tap the place you stand on, the app measures there for 6 seconds. A panel leads from room to room, but only the user decides when to go on. Colors spread from the readings and fade out where nothing was measured nearby. No sensors: counting steps was removed in 1.1, because steps at home are not equal. How it works: `HEATMAP.md`, keep it in step with the code
 - **Diagnostics** — DNS resolution checks and network troubleshooting
-- **About** — App version, changelog
+- **About** — App version, changelog, behind the (i) at the top
 
 ## Tech Stack
 
 - **Flutter 3.50** / Dart 3.11+ — Android + iOS
 - **Riverpod 2** — State management (flutter_riverpod, no code generation)
 - **Freezed** — Immutable data models with code generation
-- **sqflite** — Local SQLite database for surveys (floors, rooms, readings)
+- **sqflite** — Local SQLite database for maps (floors, rooms) and their surveys (readings)
 - **dart_ping** — ICMP ping for latency/jitter (Android); HTTP latency fallback (iOS)
 - **Platform channels** — Native Kotlin/Swift for WiFi info (RSSI, SSID, BSSID, frequency)
 
@@ -35,7 +37,7 @@ Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. P
 ```
 lib/
   main.dart                          # Entry point
-  app.dart                           # MaterialApp + routing
+  app.dart                           # MaterialApp, the bar at the bottom
   core/
     theme/app_theme.dart             # Colors, text styles
     platform/platform_capabilities.dart  # Centralized iOS vs Android capability flags
@@ -45,16 +47,19 @@ lib/
     services/                        # WiFi info service, ping service, DNS service
   features/
     dashboard/                       # Live metrics screen
-    heatmap/                         # Heatmap survey feature
+    heatmap/                         # Maps and surveys
       data/
         heatmap_database.dart        # SQLite operations
-        models/                      # HeatmapSession, SurveyFloor, Room, HeatmapPoint (old: WallSegment, RoomLabel)
+        models/                      # SurveyMap, SurveyFloor, Room, HeatmapSession (a survey), HeatmapPoint (old: WallSegment, RoomLabel)
         services/                    # Walls and joined rooms, spreading the signal, measuring a place, what comes next, where a room fits
       presentation/
-        heatmap_tab.dart             # Survey list + FAB
-        survey_screen.dart           # Rooms, measuring, floors, guidance
-        widgets/                     # Zoomable view, painters, panel, list of floors
-      providers/                     # Survey list, SurveyController (one open survey)
+        maps_tab.dart                # All maps, "New map"
+        map_screen.dart              # One map: its rooms and its surveys, "New survey"
+        plan_screen.dart             # Zoom, floors and layout, shared by the next two
+        rooms_screen.dart            # Adding and changing rooms
+        survey_screen.dart           # Measuring, guidance, result
+        widgets/                     # Zoomable view, painters, small pictures, panel, dialogs, list of floors
+      providers/                     # Maps and their surveys, SurveyController (one open plan)
     diagnostics/                     # DNS/network diagnostics
     about/                           # About screen + changelog
   platform/

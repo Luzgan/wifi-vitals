@@ -2,7 +2,9 @@
 
 A survey answers one question: how strong is the WiFi in each part of the home?
 
-The user adds the rooms, stands somewhere, taps that place on the plan and waits 6 seconds. The app measures the signal there. Colors spread from every measured place and fade out where nothing was measured nearby.
+The rooms belong to a map, like "Home" or "Office". They are added once, and every survey uses them.
+
+In a survey the user stands somewhere, taps that place on the plan and waits 6 seconds. The app measures the signal there. Colors spread from every measured place and fade out where nothing was measured nearby.
 
 The app never guesses where the phone is. It uses no GPS, no compass, no step counting and no camera.
 
@@ -10,16 +12,31 @@ This document describes the code as it is. Change both together.
 
 | Part | File in `lib/features/heatmap` |
 |---|---|
-| Rooms, floors, readings | `data/models/`, stored by `data/heatmap_database.dart` |
+| Maps, floors, rooms, surveys, readings | `data/models/`, stored by `data/heatmap_database.dart` |
 | Walls and joined rooms | `data/services/floor_plan.dart` |
 | Measuring one place | `data/services/spot_reading.dart`, `providers/survey_controller.dart` |
 | Spreading the signal | `data/services/signal_map.dart` |
 | What to do next | `data/services/survey_guide.dart` |
 | Where another room fits | `data/services/free_places.dart` |
 | Drawing it | `presentation/widgets/floor_painter.dart` |
-| Fingers, floors and the panel below the plan | `presentation/survey_screen.dart` |
+| The list of maps, and one map with its surveys | `presentation/maps_tab.dart`, `presentation/map_screen.dart` |
+| Zoom and floors | `presentation/plan_screen.dart`, shared by the next two |
+| Changing the rooms | `presentation/rooms_screen.dart` |
+| Measuring, with the panel below the plan | `presentation/survey_screen.dart` |
 
-## 1. The plan
+## 1. Maps and surveys
+
+A map has a name, floors and rooms. A survey belongs to one map and has nothing but its date and its readings. So a map can be measured again after the router moved, and the surveys compared.
+
+- A new map begins with adding rooms. One that is left without a room is not kept.
+- "New survey" on a map starts a survey. One that is left without a reading is not kept.
+- Every reading is stored right away. Going back before every room is measured asks first, because it ends the survey. It can still be continued later from its map.
+- Changing the rooms changes them for all surveys of the map. The readings stay where they were taken. Deleting a floor also deletes everything that was measured on it.
+- Deleting a map deletes its surveys. Deleting a survey leaves the map.
+
+The small pictures show the floor closest to the ground floor that has something on it. In the picture of a survey, a room has the color of the average of its readings.
+
+## 2. The plan
 
 A room is a box. Its walls fall on whole half meters. The sizes do not have to be exact, because every tap is seen relative to the walls.
 
@@ -27,11 +44,11 @@ A room is a box. Its walls fall on whole half meters. The sizes do not have to b
 
 **L-shaped rooms:** boxes that touch and have the same name are one room, without a wall in between. When a box touches a room, "Part of" that room is one of the names to pick.
 
-**Floors:** a survey begins with one floor. More can be added above or below. Each has its own rooms and readings. Readings on one floor say nothing about another.
+**Floors:** a map begins with one floor. More can be added above or below. Each has its own rooms. A survey can measure on all of them. Readings on one floor say nothing about another.
 
-One floor is on the screen at a time. The arrows next to its name go up and down, and so does a swipe over the name. A swipe over the plan does the same while the whole plan is visible. Two fingers zoom in and out, also further out than the whole plan to have space around it. Zoomed in, a finger moves the plan. While a room is open to be changed, it does not change the floor. A tap on the name opens the list of all floors.
+One floor is on the screen at a time. The arrows next to its name go up and down, and so does a swipe over the name. A swipe over the plan does the same while the whole plan is visible. Two fingers zoom in and out, also further out than the whole plan to have space around it. Zoomed in, a finger moves the plan. While a room is open to be changed, it does not change the floor. A tap on the name opens the list of all floors. Floors can only be added, renamed and deleted while the rooms are changed, not in a survey.
 
-## 2. Measuring a place
+## 3. Measuring a place
 
 After the tap the app takes 6 seconds:
 
@@ -42,21 +59,21 @@ If the phone has no WiFi in more than half of these readings, the place is store
 
 A tap somewhere else starts over there. A hidden app stops measuring.
 
-## 3. From room to room
+## 4. From room to room
 
 The panel below the plan always says what to do next.
 
 1. It names a room and marks it on the plan. The first one is the first without a reading, in the order the rooms were added.
-2. After a reading the user stays in the room and can measure as many places as they like. The app says when the room is covered: at least 85% of it is no further than 2.7 m from a reading, walls counted as in section 4.
-3. Only the button goes on. It leads to the next room without a reading, then to the next floor (the ones above first), and at the end to the result. Without a reading in the room, it skips the room.
+2. After a reading the user stays in the room and can measure as many places as they like. The app says when the room is covered: at least 85% of it is no further than 2.7 m from a reading, walls counted as in section 5.
+3. Only the button goes on. It leads to the next room without a reading, then to the next floor (the ones above first, floors without rooms are passed over), and at the end to the result. Without a reading in the room, it skips the room.
 
 A tap in any other room measures there, and the panel follows. "Undo" takes back the last reading, and a tap on an older one offers to delete it.
 
-The result names the place with the weakest signal and the rooms that were skipped. A survey with a reading in every room opens with it.
+The result names the place with the weakest signal and the rooms that were skipped. A finished survey opens with it, and "Go on measuring" continues it.
 
 **Names on the plan:** a name that does not fit into its room, or would cover a reading, is left out until the plan is zoomed in.
 
-## 4. Spreading the signal
+## 5. Spreading the signal
 
 The area is split into squares of 0.25 m. For every square and every reading:
 
@@ -87,7 +104,7 @@ Readings closer than 0.5 m count as 0.5 m, so a single reading does not make a s
 
 Colors end at the outer walls. When something was measured outside of all rooms, for example on a balcony, they are shown there too.
 
-## 5. What the map cannot tell
+## 6. What the map cannot tell
 
 - **Which access point.** The value belongs to the access point the phone is connected to. With several, phones often stay with a far one although a closer one exists.
 - **Other phones.** Antennas differ, so another phone can read several dBm more or less on the same spot.
@@ -95,7 +112,7 @@ Colors end at the outer walls. When something was measured outside of all rooms,
 - **Speed.** A strong signal does not promise a fast connection.
 - **iPhones.** Apple gives apps no signal strength.
 
-## 6. Where the numbers come from
+## 7. Where the numbers come from
 
 | Number | Value | Origin |
 |---|---|---|
@@ -108,10 +125,12 @@ Colors end at the outer walls. When something was measured outside of all rooms,
 | Square | 0.25 m | chosen, fine enough to look smooth |
 | Red and green | -90, -30 dBm | usual range of WiFi signals |
 
-## 7. Older surveys
+## 8. Older surveys
 
-Before version 1.1 positions came from counted steps, and walls and names were drawn by hand. These surveys still open, on one floor. Their walls and names are shown, and the walls count as walls. Without rooms there is nothing to lead through, so a tap anywhere measures.
+Before version 1.1 there were no maps. Every survey from then became a map of its own with the same name, and with one survey if anything was measured.
 
-## 8. Tests
+Positions came from counted steps, and walls and names were drawn by hand. These surveys still open, on one floor. Their walls and names are shown, and the walls count as walls. Without rooms there is nothing to lead through, so a tap anywhere measures.
 
-`test/heatmap/plan_and_signal_test.dart` covers the calculation, `survey_guide_test.dart` what comes next, `survey_storage_test.dart` a real database including older versions, `free_places_test.dart` where another room fits, and `survey_screen_test.dart` adds rooms and measures with fingers on the real screen and stores pictures of it. `test/extremes_test.dart` shows every screen of the app with too much of everything: 9 floors, 30 rooms, 80 m, very long names, the smallest phone, text at 200% and a phone on its side.
+## 9. Tests
+
+`test/heatmap/plan_and_signal_test.dart` covers the calculation, `survey_guide_test.dart` what comes next, `survey_storage_test.dart` a real database including older versions, `free_places_test.dart` where another room fits, `survey_screen_test.dart` adds rooms and measures with fingers on the real screen, and `maps_test.dart` goes from the first map to a finished survey. Both store pictures of the screens. `test/extremes_test.dart` shows every screen of the app with too much of everything: 40 maps, 30 surveys, 9 floors, 30 rooms, 80 m, very long names, the smallest phone, text at 200% and a phone on its side.

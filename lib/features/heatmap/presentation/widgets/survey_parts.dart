@@ -2,103 +2,219 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import 'floor_painter.dart';
-import 'signal_color.dart';
 
 /// The blue of buttons and marked tabs. Darker than [mapBlue], so that text
 /// can be read on it.
 const actionBlue = Color(0xFF007ACC);
 const quietInk = Color(0xFF5B6172);
+
+/// The text of buttons after which something is gone.
+const takesAwayRed = Color(0xFFC62828);
 const _line = Color(0xFFE3E5EC);
 
-/// Ask a question with a few answers: label, value, and whether the answer
-/// takes something away. Null when it was dismissed.
+/// An answer to a question.
+class Choice<T> {
+  final String label;
+  final T value;
+
+  /// Whether this is what most people want.
+  final bool main;
+
+  /// Whether something is gone afterwards.
+  final bool takesAway;
+
+  const Choice(
+    this.label,
+    this.value, {
+    this.main = false,
+    this.takesAway = false,
+  });
+}
+
+/// Ask a question with a few answers. Null when it was dismissed.
 Future<T?> choose<T>(
   BuildContext context, {
   required String title,
-  String? text,
-  required List<(String, T, bool)> options,
+  required String text,
+  required List<Choice<T>> options,
 }) {
   return showDialog<T>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
-      content: text == null ? null : Text(text),
-      scrollable: true,
-      actions: [
-        for (final (label, value, takesAway) in options)
-          TextButton(
-            onPressed: () => Navigator.pop(context, value),
-            child: Text(
-              label,
-              style: takesAway ? const TextStyle(color: signalWeak) : null,
+    builder: (context) => Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: BarScroll(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(title, style: sheetTitleStyle),
+                    const SizedBox(height: 6),
+                    Text(text, style: sheetTextStyle),
+                  ],
+                ),
+              ),
             ),
-          ),
-      ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+              child: PanelButtons([
+                for (final option in options)
+                  GuideAction(
+                    option.label,
+                    () => Navigator.pop(context, option.value),
+                    main: option.main,
+                    takesAway: option.takesAway,
+                  ),
+              ]),
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }
 
-/// The two things to do on a plan, as tabs.
-class SurveyTabs extends StatelessWidget {
-  final bool drawing;
-  final ValueChanged<bool> onChanged;
-  const SurveyTabs({super.key, required this.drawing, required this.onChanged});
+const sheetTitleStyle = TextStyle(
+  fontSize: 19,
+  height: 1.25,
+  fontWeight: FontWeight.w700,
+  color: mapInk,
+);
+const sheetTextStyle =
+    TextStyle(fontSize: 15, height: 1.4, color: Color(0xFF4A5063));
+
+const cardTitleStyle = TextStyle(
+  fontSize: 16,
+  height: 1.3,
+  fontWeight: FontWeight.w600,
+  color: mapInk,
+);
+const cardTextStyle = TextStyle(fontSize: 13, height: 1.4, color: quietInk);
+
+/// A white box with round corners, on a gray page.
+class WhiteCard extends StatelessWidget {
+  final VoidCallback? onTap;
+  final Widget child;
+  const WhiteCard({super.key, this.onTap, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: mapInk.withValues(alpha: 0.08)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: onTap == null ? child : InkWell(onTap: onTap, child: child),
+      );
+}
+
+/// Scrolls when the space is not enough, with a bar that shows it.
+class BarScroll extends StatefulWidget {
+  final Axis direction;
+  final EdgeInsets padding;
+  final Widget child;
+
+  const BarScroll({
+    super.key,
+    this.direction = Axis.vertical,
+    this.padding = EdgeInsets.zero,
+    required this.child,
+  });
+
+  @override
+  State<BarScroll> createState() => _BarScrollState();
+}
+
+class _BarScrollState extends State<BarScroll> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scrollbar(
+        controller: _scroll,
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          controller: _scroll,
+          scrollDirection: widget.direction,
+          padding: widget.padding,
+          child: widget.child,
+        ),
+      );
+}
+
+/// The top of a screen: a way back, and what it shows.
+class ScreenHeader extends StatelessWidget {
+  final String title;
+  final Widget? trailing;
+  const ScreenHeader(this.title, {super.key, this.trailing});
 
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: const BoxDecoration(
+        color: Colors.white,
         border: Border(bottom: BorderSide(color: _line)),
       ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _tab('Rooms', selected: drawing, onTap: () => onChanged(true)),
-            _tab('Measure', selected: !drawing, onTap: () => onChanged(false)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _tab(
-    String label, {
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return Expanded(
-      child: Semantics(
-        selected: selected,
-        button: true,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            alignment: Alignment.center,
-            padding: const EdgeInsets.fromLTRB(6, 8, 6, 5),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  width: 3,
-                  color: selected ? mapBlue : Colors.transparent,
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: () => Navigator.maybePop(context),
+            tooltip: 'Back',
+            constraints: const BoxConstraints.tightFor(width: 52, height: 52),
+            icon: const Icon(Icons.arrow_back_rounded, color: mapInk),
+          ),
+          Expanded(
+            // One line, so larger text would only show less of it.
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.3,
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: mapInk,
                 ),
               ),
             ),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: selected ? actionBlue : quietInk,
-              ),
-            ),
           ),
-        ),
+          trailing ?? const SizedBox(width: 16),
+        ],
       ),
     );
   }
+}
+
+class LoadingScreen extends StatelessWidget {
+  const LoadingScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      const Scaffold(body: Center(child: CircularProgressIndicator()));
+}
+
+class MissingScreen extends StatelessWidget {
+  final String text;
+  const MissingScreen(this.text, {super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      Scaffold(appBar: AppBar(), body: Center(child: Text(text)));
 }
 
 /// The floor on the screen, with arrows to the ones above and below.
@@ -208,6 +324,9 @@ class GuideAction {
 
   /// Whether this is what the user should do next.
   final bool main;
+
+  /// Whether something is gone afterwards.
+  final bool takesAway;
   final VoidCallback onTap;
 
   const GuideAction(
@@ -215,6 +334,7 @@ class GuideAction {
     this.onTap, {
     this.shortLabel,
     this.main = false,
+    this.takesAway = false,
   });
 }
 
@@ -332,7 +452,7 @@ class _GuidePanelState extends State<GuidePanel> {
           else
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
-              child: _GuideButtons(widget.actions),
+              child: PanelButtons(widget.actions),
             ),
         ],
       ),
@@ -342,24 +462,18 @@ class _GuidePanelState extends State<GuidePanel> {
 
 /// Buttons in one row, where the first one can give way. When that is not
 /// enough, they go below each other.
-class _GuideButtons extends StatelessWidget {
+class PanelButtons extends StatelessWidget {
   final List<GuideAction> actions;
-  const _GuideButtons(this.actions);
+  const PanelButtons(this.actions, {super.key});
 
-  static const _style = TextStyle(
-    fontFamily: appFontFamily,
-    fontSize: 15,
-    height: 1.2,
-    fontWeight: FontWeight.w700,
-  );
-  static const _padding = 18.0;
+  static const _padding = PanelButton.padding;
   static const _space = 8.0;
 
   @override
   Widget build(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
     TextPainter layout(String label, double width) => TextPainter(
-          text: TextSpan(text: label, style: _style),
+          text: TextSpan(text: label, style: panelButtonText),
           textDirection: TextDirection.ltr,
           textScaler: scaler,
           maxLines: 2,
@@ -413,26 +527,59 @@ class _GuideButtons extends StatelessWidget {
     });
   }
 
-  Widget _button(String label, GuideAction action) {
+  Widget _button(String label, GuideAction action) =>
+      PanelButton(action, label: label);
+}
+
+const panelButtonText = TextStyle(
+  fontFamily: appFontFamily,
+  fontSize: 15,
+  height: 1.2,
+  fontWeight: FontWeight.w700,
+);
+
+/// One button: blue for what comes next, or else white.
+class PanelButton extends StatelessWidget {
+  static const padding = 18.0;
+
+  final GuideAction action;
+
+  /// Null for the one of [action].
+  final String? label;
+  final double height;
+
+  const PanelButton(this.action, {super.key, this.label, this.height = 48});
+
+  @override
+  Widget build(BuildContext context) {
+    final main = action.main;
     final style = ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+      minimumSize: WidgetStatePropertyAll(Size(0, height)),
       padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: _padding, vertical: 6)),
+          EdgeInsets.symmetric(horizontal: padding, vertical: 6)),
       shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-      textStyle: const WidgetStatePropertyAll(_style),
+      textStyle: const WidgetStatePropertyAll(panelButtonText),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       visualDensity: VisualDensity.standard,
       backgroundColor:
-          WidgetStatePropertyAll(action.main ? actionBlue : Colors.white),
-      foregroundColor:
-          WidgetStatePropertyAll(action.main ? Colors.white : mapInk),
-      side: action.main
+          WidgetStatePropertyAll(main ? actionBlue : Colors.white),
+      foregroundColor: WidgetStatePropertyAll(main
+          ? Colors.white
+          : action.takesAway
+              ? takesAwayRed
+              : mapInk),
+      side: main
           ? null
           : const WidgetStatePropertyAll(BorderSide(color: Color(0xFFB9C0CE))),
     );
-    final text = Text(label, maxLines: 2, overflow: TextOverflow.ellipsis);
-    return action.main
+    final text = Text(
+      label ?? action.label,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+    );
+    return main
         ? FilledButton(onPressed: action.onTap, style: style, child: text)
         : OutlinedButton(onPressed: action.onTap, style: style, child: text);
   }

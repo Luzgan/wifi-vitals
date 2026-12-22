@@ -1,6 +1,6 @@
 # App Store Listing
 
-**Not ready to publish.** Apple gives apps no signal strength, so on an iPhone the signal rating and the heatmap have nothing to show. Decide first what the iPhone version offers, then rewrite this text.
+**Not ready to publish.** Apple gives apps no signal strength, so on an iPhone the signal rating and the surveys have nothing to show. Decide first what the iPhone version offers, then rewrite this text.
 
 ## Name (30 char max)
 WiFi Vitals - Signal Analyzer
