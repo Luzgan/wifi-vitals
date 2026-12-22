@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../../../core/utils/signal_utils.dart';
+import '../explanations.dart';
 import 'explanation_sheet.dart';
 import 'mini_bar_chart.dart';
 
@@ -17,79 +18,14 @@ class SignalHero extends StatelessWidget {
   });
 
   void _showExplanation(BuildContext context) {
-    final rssi = this.rssi;
     final quality = rssiToQuality(rssi);
-    final freq = frequency;
-
-    final items = <ExplanationItem>[];
-
-    items.add(richLine([
-      plain('The closer to 0, the stronger the signal. Right next to the '
-          'router you get about '),
-      highlight('-30 dBm'),
-      plain('. At '),
-      highlight('-90 dBm'),
-      plain(' your phone can barely hold the connection.'),
-    ]));
-
-    items.add(ExplanationGauge(
-      value: rssi.toDouble(),
-      min: -90,
-      max: -30,
-      unit: 'dBm',
-      zones: const [
-        GaugeZone(start: -90, end: -80, color: Color(0xFFD50000), label: 'Very weak'),
-        GaugeZone(start: -80, end: -70, color: Color(0xFFFF5252), label: 'Poor'),
-        GaugeZone(start: -70, end: -60, color: Color(0xFFFF9100), label: 'Fair'),
-        GaugeZone(start: -60, end: -50, color: Color(0xFF64DD17), label: 'Good'),
-        GaugeZone(start: -50, end: -30, color: Color(0xFF00C853), label: 'Excellent'),
-      ],
-    ));
-
-    items.add(richLine([
-      plain('At '),
-      highlight('$rssi dBm'),
-      plain(switch (quality) {
-        SignalQuality.excellent =>
-          ', your signal is excellent. Moving closer to the router won\'t '
-              'make it any faster.',
-        SignalQuality.good =>
-          ', your signal is good. Streaming, video calls and browsing run '
-              'smoothly.',
-        SignalQuality.fair =>
-          ', your signal is fair. Browsing works, but videos and calls can '
-              'stutter.',
-        SignalQuality.poor =>
-          ', your signal is poor. Videos and calls will often stutter. Move '
-              'closer to the router.',
-        SignalQuality.veryWeak =>
-          ', you\'re almost out of range. Move closer to the router.',
-      }),
-    ]));
-
-    final band = freq == null || freq <= 0 ? null : frequencyToBand(freq);
-    if (band == '5 GHz' || band == '6 GHz') {
-      items.add(richLine([
-        plain('You\'re on '),
-        highlight(band!),
-        plain('. It\'s fast but doesn\'t reach far. Where the signal is weak, '
-            '2.4 GHz reaches further.'),
-      ]));
-    } else if (band == '2.4 GHz') {
-      items.add(richLine([
-        plain('You\'re on '),
-        highlight('2.4 GHz'),
-        plain('. It reaches far but is slower. Close to the router, 5 GHz is '
-            'faster.'),
-      ]));
-    }
-
     showExplanationSheet(
       context: context,
       title: 'Signal strength',
       subtitle: '$rssi dBm, ${qualityLabel(quality).toLowerCase()}',
       subtitleColor: qualityColor(quality),
-      items: items,
+      items: signalExplanation(rssi,
+          estimated: rssiEstimated, frequency: frequency),
     );
   }
 
@@ -212,7 +148,9 @@ class SignalHero extends StatelessWidget {
             if (minRssi != null && maxRssi != null && nonNull.length > 1) ...[
               const SizedBox(height: 4),
               Text(
-                '${minRssi.toStringAsFixed(0)} to ${maxRssi.toStringAsFixed(0)} dBm',
+                minRssi == maxRssi
+                    ? ' '
+                    : '${minRssi.toStringAsFixed(0)} to ${maxRssi.toStringAsFixed(0)} dBm',
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w500,

@@ -42,11 +42,12 @@ lib/
     theme/app_theme.dart             # Colors, text styles
     platform/platform_capabilities.dart  # Centralized iOS vs Android capability flags
     utils/signal_utils.dart          # RSSI→quality mapping, frequency→band/channel
+    utils/metric_scales.dart         # How good a value is, one scale per metric for cards, popups and Diagnostics
   data/
     models/                          # WiFi info, ping result (freezed)
     services/                        # WiFi info service, ping service, DNS service
   features/
-    dashboard/                       # Live metrics screen
+    dashboard/                       # Live metrics screen, its popup texts are in explanations.dart
     heatmap/                         # Maps and surveys
       data/
         heatmap_database.dart        # SQLite operations
