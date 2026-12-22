@@ -10,6 +10,11 @@ on:
     branches:
       - master
 
+# The Flutter version is fixed on purpose. A newer Flutter can refuse the
+# project's Gradle, Android plugin and Kotlin versions, so raise them together.
+env:
+  FLUTTER_VERSION: '3.50.3'
+
 jobs:
   # ---------------------------------------------------------------------------
   # CI — runs on every push and PR
@@ -18,14 +23,19 @@ jobs:
     name: Analyze & Test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
+
+      - name: Install SQLite (the survey tests use a real database)
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
 
       - name: Analyze
         run: flutter analyze
@@ -33,14 +43,23 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      - name: Upload pictures of the screens
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screens
+          path: build/screens
+          if-no-files-found: ignore
+          retention-days: 14
+
   build-android:
     name: Build Android (debug)
     runs-on: ubuntu-latest
     needs: analyze-and-test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -48,26 +67,37 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Build APK (debug)
         run: flutter build apk --debug
+
+      - name: Upload APK (to try a change on a phone)
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 14
 
   build-ios:
     name: Build iOS (debug, no codesign)
     runs-on: macos-latest
     needs: analyze-and-test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Build iOS (debug, no codesign)
         run: flutter build ios --debug --no-codesign
@@ -81,9 +111,9 @@ jobs:
     runs-on: ubuntu-latest
     needs: analyze-and-test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -91,9 +121,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Decode keystore
         run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > android/upload-keystore.jks
@@ -111,7 +143,7 @@ jobs:
         run: flutter build appbundle --release
 
       - name: Upload AAB artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-aab
           path: build/app/outputs/bundle/release/app-release.aab
@@ -131,21 +163,23 @@ jobs:
     runs-on: macos-latest
     needs: analyze-and-test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       # TODO: add certificate/profile setup once Apple signing secrets are configured
       - name: Build iOS release (no codesign for now)
         run: flutter build ios --release --no-codesign
 
       - name: Upload iOS build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-ios
           path: build/ios/iphoneos/Runner.app

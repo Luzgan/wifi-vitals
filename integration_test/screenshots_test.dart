@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -48,7 +48,8 @@ class FakePingService extends PingService {
   }) async {
     return const PingResult(
       averageLatency: 11.4,
-      packetLoss: 0.0,
+      sent: 3,
+      received: 3,
       jitter: 1.8,
     );
   }
@@ -125,13 +126,13 @@ void main() {
     await pumpFor(tester, const Duration(seconds: 3));
     await saveScreenshot(binding, '03_diagnostics');
 
-    // 4. Heatmap tab (empty state)
-    await tester.tap(find.text('Heatmap'));
+    // 4. Maps (empty state)
+    await tester.tap(find.text('Maps'));
     await pumpFor(tester, const Duration(seconds: 1));
-    await saveScreenshot(binding, '04_heatmap');
+    await saveScreenshot(binding, '04_maps');
 
-    // 5. About tab
-    await tester.tap(find.text('About'));
+    // 5. About the app
+    await tester.tap(find.byTooltip('About the app'));
     await pumpFor(tester, const Duration(seconds: 2));
     await saveScreenshot(binding, '05_about');
   });

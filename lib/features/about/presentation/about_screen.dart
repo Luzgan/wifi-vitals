@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'changelog_sheet.dart';
@@ -28,6 +28,13 @@ class _AboutScreenState extends State<AboutScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(),
+      body: _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 600),
@@ -94,7 +101,7 @@ class _AboutScreenState extends State<AboutScreen> {
         // ── Changelog button ──
         _ActionCard(
           icon: Icons.history_rounded,
-          label: 'Changelog',
+          label: 'What\'s new',
           onTap: () => showChangelogSheet(context),
         ),
 
@@ -102,7 +109,7 @@ class _AboutScreenState extends State<AboutScreen> {
 
         // ── About this project ──
         const Text(
-          'About This Project',
+          'About the app',
           style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w700,
@@ -111,13 +118,9 @@ class _AboutScreenState extends State<AboutScreen> {
         ),
         const SizedBox(height: 10),
         Text(
-          'WiFi Vitals started as a personal project — I needed a way to find '
-          'dead spots and measure network quality around my home. It\'s an '
-          'after-hours passion project, built for fun, and that\'s why it\'s '
-          'completely free.\n\n'
-          'Feel free to use it on your own network and discover what your WiFi '
-          'really looks like. If you find it useful, you can support the '
-          'development below.',
+          'I make WiFi Vitals in my spare time. It\'s free and has no ads.\n\n'
+          'If it helped you find the dead spots at home, you can buy me a '
+          'coffee.',
           style: TextStyle(
             fontSize: 14,
             height: 1.6,

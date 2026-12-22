@@ -8,6 +8,8 @@ void main() {
       expect(rssiToQuality(-55), SignalQuality.good);
       expect(rssiToQuality(-70), SignalQuality.fair);
       expect(rssiToQuality(-75), SignalQuality.poor);
+      expect(rssiToQuality(-81), SignalQuality.veryWeak);
+      expect(qualityLabel(SignalQuality.veryWeak), 'Very weak');
     });
 
     test('rssiToPercentage clamps to 0-100', () {
@@ -19,7 +21,14 @@ void main() {
     test('frequencyToChannel returns correct channels', () {
       expect(frequencyToChannel(2412), 1);
       expect(frequencyToChannel(2437), 6);
+      expect(frequencyToChannel(2472), 13);
+      expect(frequencyToChannel(2484), 14);
       expect(frequencyToChannel(5180), 36);
+      expect(frequencyToChannel(5825), 165);
+      expect(frequencyToChannel(5885), 177);
+      expect(frequencyToChannel(5955), 1);
+      expect(frequencyToChannel(6115), 33);
+      expect(frequencyToChannel(900), isNull);
     });
 
     test('frequencyToBand returns correct band string', () {

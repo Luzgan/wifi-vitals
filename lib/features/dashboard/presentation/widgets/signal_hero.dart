@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../../core/utils/signal_utils.dart';
 import 'explanation_sheet.dart';
 import 'mini_bar_chart.dart';
@@ -24,12 +24,12 @@ class SignalHero extends StatelessWidget {
     final items = <ExplanationItem>[];
 
     items.add(richLine([
-      plain('Signal strength is measured in dBm. Values closer to 0 are '
-          'stronger. Typical WiFi ranges from '),
-      highlight('-30'),
-      plain(' (very close to router) to '),
-      highlight('-90'),
-      plain(' (barely connected).'),
+      plain('The closer to 0, the stronger the signal. Right next to the '
+          'router you get about '),
+      highlight('-30 dBm'),
+      plain('. At '),
+      highlight('-90 dBm'),
+      plain(' your phone can barely hold the connection.'),
     ]));
 
     items.add(ExplanationGauge(
@@ -38,72 +38,56 @@ class SignalHero extends StatelessWidget {
       max: -30,
       unit: 'dBm',
       zones: const [
-        GaugeZone(start: -90, end: -70, color: Color(0xFFFF5252), label: 'Poor'),
+        GaugeZone(start: -90, end: -80, color: Color(0xFFD50000), label: 'Very weak'),
+        GaugeZone(start: -80, end: -70, color: Color(0xFFFF5252), label: 'Poor'),
         GaugeZone(start: -70, end: -60, color: Color(0xFFFF9100), label: 'Fair'),
         GaugeZone(start: -60, end: -50, color: Color(0xFF64DD17), label: 'Good'),
         GaugeZone(start: -50, end: -30, color: Color(0xFF00C853), label: 'Excellent'),
       ],
     ));
 
-    switch (quality) {
-      case SignalQuality.excellent:
-        items.add(richLine([
-          plain('At '),
-          highlight('$rssi dBm'),
-          plain(', your signal is excellent. You\'re very close '
-              'to your router and should get the best possible speeds.'),
-        ]));
-      case SignalQuality.good:
-        items.add(richLine([
-          plain('At '),
-          highlight('$rssi dBm'),
-          plain(', your signal is good. Streaming, video calls, and browsing will all be smooth.'),
-        ]));
-      case SignalQuality.fair:
-        items.add(richLine([
-          plain('At '),
-          highlight('$rssi dBm'),
-          plain(', your signal is fair. Basic browsing and streaming should work, '
-              'but you might notice occasional slowdowns.'),
-        ]));
-      case SignalQuality.poor:
-        items.add(richLine([
-          plain('At '),
-          highlight('$rssi dBm'),
-          plain(', your signal is weak. You may experience frequent drops and choppy video calls. '
-              'Try moving closer to your router.'),
-        ]));
-      case SignalQuality.noSignal:
-        items.add(richLine([
-          plain('At '),
-          highlight('$rssi dBm'),
-          plain(', you\'re barely connected. Move much closer to your router.'),
-        ]));
-    }
+    items.add(richLine([
+      plain('At '),
+      highlight('$rssi dBm'),
+      plain(switch (quality) {
+        SignalQuality.excellent =>
+          ', your signal is excellent. Moving closer to the router won\'t '
+              'make it any faster.',
+        SignalQuality.good =>
+          ', your signal is good. Streaming, video calls and browsing run '
+              'smoothly.',
+        SignalQuality.fair =>
+          ', your signal is fair. Browsing works, but videos and calls can '
+              'stutter.',
+        SignalQuality.poor =>
+          ', your signal is poor. Videos and calls will often stutter. Move '
+              'closer to the router.',
+        SignalQuality.veryWeak =>
+          ', you\'re almost out of range. Move closer to the router.',
+      }),
+    ]));
 
-    if (freq != null && freq > 0) {
-      final band = frequencyToBand(freq);
-      if (band == '5 GHz' || band == '6 GHz') {
-        items.add(richLine([
-          plain('You\'re on the '),
-          highlight(band),
-          plain(' band, which is faster but has shorter range. '
-              'If signal is weak, switching to 2.4 GHz gives better range.'),
-        ]));
-      } else if (band == '2.4 GHz') {
-        items.add(richLine([
-          plain('You\'re on the '),
-          highlight('2.4 GHz'),
-          plain(' band, which has better range but lower top speed. '
-              'If you\'re close to the router, switching to 5 GHz could give faster speeds.'),
-        ]));
-      }
+    final band = freq == null || freq <= 0 ? null : frequencyToBand(freq);
+    if (band == '5 GHz' || band == '6 GHz') {
+      items.add(richLine([
+        plain('You\'re on '),
+        highlight(band!),
+        plain('. It\'s fast but doesn\'t reach far. Where the signal is weak, '
+            '2.4 GHz reaches further.'),
+      ]));
+    } else if (band == '2.4 GHz') {
+      items.add(richLine([
+        plain('You\'re on '),
+        highlight('2.4 GHz'),
+        plain('. It reaches far but is slower. Close to the router, 5 GHz is '
+            'faster.'),
+      ]));
     }
 
     showExplanationSheet(
       context: context,
-      title: 'Signal Strength',
-      subtitle: '$rssi dBm — ${qualityLabel(quality)}',
+      title: 'Signal strength',
+      subtitle: '$rssi dBm, ${qualityLabel(quality).toLowerCase()}',
       subtitleColor: qualityColor(quality),
       items: items,
     );
@@ -159,28 +143,33 @@ class SignalHero extends StatelessWidget {
                       ),
                     ],
                   ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        rssiEstimated ? '~$rssi' : '$rssi',
-                        style: const TextStyle(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF1A1A2E),
-                          height: 1,
+                  padding: const EdgeInsets.all(8),
+                  // Large text gets as large as the circle allows.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          rssiEstimated ? '~$rssi' : '$rssi',
+                          style: const TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF1A1A2E),
+                            height: 1,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        rssiEstimated ? 'dBm est.' : 'dBm',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF1A1A2E).withValues(alpha:0.55),
+                        const SizedBox(height: 2),
+                        Text(
+                          rssiEstimated ? 'dBm est.' : 'dBm',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF1A1A2E).withValues(alpha:0.55),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -212,7 +201,9 @@ class SignalHero extends StatelessWidget {
               child: MiniBarChart(
                 values: signalHistory,
                 colorForValue: (v) =>
-                    qualityColor(rssiToQuality(v?.toInt() ?? -100)),
+                    v == null
+                        ? const Color(0xFFBDBDBD)
+                        : qualityColor(rssiToQuality(v.toInt())),
                 height: 24,
                 rangeMin: -100,
                 rangeMax: -30,
@@ -221,7 +212,7 @@ class SignalHero extends StatelessWidget {
             if (minRssi != null && maxRssi != null && nonNull.length > 1) ...[
               const SizedBox(height: 4),
               Text(
-                '${minRssi.toStringAsFixed(0)} — ${maxRssi.toStringAsFixed(0)} dBm',
+                '${minRssi.toStringAsFixed(0)} to ${maxRssi.toStringAsFixed(0)} dBm',
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w500,

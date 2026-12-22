@@ -1,14 +1,15 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'explanation_sheet.dart';
 import 'mini_bar_chart.dart';
 
 class LiveMetricCard extends StatelessWidget {
   final String label;
-  final String value;
+
+  /// Null when there is nothing to show right now.
+  final String? value;
   final String unit;
   final Color color;
-  final bool isLive;
-  final List<ExplanationItem> Function()? buildExplanation;
+  final List<ExplanationItem> Function() buildExplanation;
   final List<double?> history;
   final Color Function(double?) colorForValue;
 
@@ -20,19 +21,27 @@ class LiveMetricCard extends StatelessWidget {
     required this.color,
     required this.colorForValue,
     this.history = const [],
-    this.isLive = false,
-    this.buildExplanation,
+    required this.buildExplanation,
   });
 
   void _showExplanation(BuildContext context) {
-    final items = buildExplanation!();
+    final items = buildExplanation();
     showExplanationSheet(
       context: context,
       title: label,
-      subtitle: '$value $unit',
+      subtitle: value == null ? 'No value yet' : '$value $unit',
       subtitleColor: color,
       items: items,
     );
+  }
+
+  /// The lowest and the highest value, like "12 to 48 ms". Blank as long as
+  /// they are the same, which is what the card shows already.
+  String _range(double lowest, double highest) {
+    final low = lowest.toStringAsFixed(0);
+    final high = highest.toStringAsFixed(0);
+    if (low == high) return ' ';
+    return unit.startsWith('/') ? '$low to $high' : '$low to $high $unit';
   }
 
   @override
@@ -41,7 +50,9 @@ class LiveMetricCard extends StatelessWidget {
     final minVal = nonNull.isEmpty ? null : nonNull.reduce((a, b) => a < b ? a : b);
     final maxVal = nonNull.isEmpty ? null : nonNull.reduce((a, b) => a > b ? a : b);
 
-    return Container(
+    return GestureDetector(
+      onTap: () => _showExplanation(context),
+      child: Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -70,7 +81,7 @@ class LiveMetricCard extends StatelessWidget {
           // Label with live dot
           Row(
             children: [
-              if (isLive) ...[
+              if (value != null) ...[
                 Container(
                   width: 6,
                   height: 6,
@@ -81,35 +92,34 @@ class LiveMetricCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
               ],
-              Text(
-                label.toUpperCase(),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF1A1A2E).withValues(alpha:0.55),
-                  letterSpacing: 1,
-                ),
-              ),
-              if (buildExplanation != null) ...[
-                const Spacer(),
-                GestureDetector(
-                  onTap: () => _showExplanation(context),
-                  child: Icon(
-                    Icons.info_outline,
-                    size: 15,
-                    color: const Color(0xFF0099FF).withValues(alpha: 0.6),
+              Expanded(
+                child: _Shrinking(
+                  TextSpan(
+                    text: label.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF1A1A2E).withValues(alpha: 0.55),
+                      letterSpacing: 1,
+                    ),
                   ),
                 ),
-              ],
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.info_outline,
+                size: 15,
+                color: const Color(0xFF0099FF).withValues(alpha: 0.6),
+              ),
             ],
           ),
           const SizedBox(height: 5),
           // Value
-          RichText(
-            text: TextSpan(
+          _Shrinking(
+            TextSpan(
               children: [
                 TextSpan(
-                  text: value,
+                  text: value ?? '--',
                   style: TextStyle(
                     fontSize: 26,
                     fontWeight: FontWeight.w800,
@@ -123,7 +133,7 @@ class LiveMetricCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: const Color(0xFF1A1A2E).withValues(alpha:0.55),
+                    color: const Color(0xFF1A1A2E).withValues(alpha: 0.55),
                   ),
                 ),
               ],
@@ -131,18 +141,34 @@ class LiveMetricCard extends StatelessWidget {
           ),
           // Min / Max (always reserve space for consistent tile height)
           const SizedBox(height: 4),
-          Text(
-            minVal != null && maxVal != null && nonNull.length > 1
-                ? '${minVal.toStringAsFixed(0)} — ${maxVal.toStringAsFixed(0)} $unit'
-                : ' ', // invisible placeholder to keep height
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w500,
-              color: const Color(0xFF1A1A2E).withValues(alpha: 0.35),
+          _Shrinking(
+            TextSpan(
+              text: minVal != null && maxVal != null && nonNull.length > 1
+                  ? _range(minVal, maxVal)
+                  : ' ', // invisible placeholder to keep height
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF1A1A2E).withValues(alpha: 0.35),
+              ),
             ),
           ),
         ],
       ),
+      ),
     );
   }
+}
+
+/// Text on one line, smaller when it does not fit.
+class _Shrinking extends StatelessWidget {
+  final InlineSpan text;
+  const _Shrinking(this.text);
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text.rich(text, maxLines: 1, softWrap: false),
+      );
 }

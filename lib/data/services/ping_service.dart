@@ -79,16 +79,9 @@ class PingService {
 
   /// Shared result builder for both ICMP and HTTP measurements.
   PingResult _buildResult(List<double> results, int count) {
-    if (results.isEmpty) {
-      return const PingResult(
-        averageLatency: null,
-        packetLoss: 100.0,
-        jitter: null,
-      );
-    }
+    if (results.isEmpty) return PingResult.noAnswer(count);
 
     final avg = results.reduce((a, b) => a + b) / results.length;
-    final packetLoss = ((count - results.length) / count) * 100;
 
     double? jitter;
     if (results.length > 1) {
@@ -101,8 +94,9 @@ class PingService {
 
     return PingResult(
       averageLatency: avg,
-      packetLoss: packetLoss,
       jitter: jitter,
+      sent: count,
+      received: results.length,
     );
   }
 }

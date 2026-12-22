@@ -3,12 +3,20 @@ import '../models/wifi_info.dart';
 import '../../platform/wifi_platform_channel.dart';
 import '../../core/platform/platform_capabilities.dart';
 import '../../core/utils/signal_utils.dart';
+import '../../core/utils/wifi_utils.dart';
 
 class WifiInfoService {
+  /// Network name when the phone does not tell the real one.
+  static const unknownSsid = 'Unknown';
+
   final WifiPlatformChannel _channel;
 
-  WifiInfoService({WifiPlatformChannel? channel})
-      : _channel = channel ?? WifiPlatformChannel();
+  /// Whether nearby networks can be listed.
+  final bool hasScan;
+
+  WifiInfoService({WifiPlatformChannel? channel, bool? hasScan})
+      : _channel = channel ?? WifiPlatformChannel(),
+        hasScan = hasScan ?? PlatformCapabilities.hasWifiScan;
 
   /// Request location permission (call once, e.g. on startup).
   /// Do NOT call from a polling loop — the system dialog blocks the
@@ -31,67 +39,53 @@ class WifiInfoService {
     final frequency = raw['frequency'] as int?;
 
     return WifiInfo(
-      ssid: raw['ssid'] as String? ?? 'Unknown',
+      ssid: raw['ssid'] as String? ?? unknownSsid,
       bssid: raw['bssid'] as String? ?? 'Unknown',
       rssi: raw['rssi'] as int? ?? -100,
       rssiEstimated: raw['rssiEstimated'] as bool? ?? false,
       frequency: frequency,
-      channel: raw['channel'] as int? ??
-          (frequency != null ? frequencyToChannel(frequency) : null),
-      linkSpeed: (raw['linkSpeed'] as num?)?.toDouble(),
-      security: raw['security'] as String?,
+      channel: frequency != null ? frequencyToChannel(frequency) : null,
+      linkSpeed: _speed(raw['linkSpeed']),
+      security: raw['security'] as String? ??
+          securityName(raw['capabilities'] as String?),
       networkId: raw['networkId'] as int?,
-      txLinkSpeed: (raw['txLinkSpeed'] as num?)?.toDouble(),
-      rxLinkSpeed: (raw['rxLinkSpeed'] as num?)?.toDouble(),
-      maxTxLinkSpeed: (raw['maxTxLinkSpeed'] as num?)?.toDouble(),
-      maxRxLinkSpeed: (raw['maxRxLinkSpeed'] as num?)?.toDouble(),
-      wifiStandard: raw['wifiStandard'] as String?,
+      txLinkSpeed: _speed(raw['txLinkSpeed']),
+      rxLinkSpeed: _speed(raw['rxLinkSpeed']),
+      maxTxLinkSpeed: _speed(raw['maxTxLinkSpeed']),
+      maxRxLinkSpeed: _speed(raw['maxRxLinkSpeed']),
+      wifiStandard:
+          wifiStandardName(raw['wifiStandard'] as int?, frequency: frequency),
       ipAddress: raw['ipAddress'] as String?,
+      hasInternet: raw['hasInternet'] as bool? ?? true,
+      inUse: raw['inUse'] as bool? ?? true,
     );
   }
 
-  /// Scan nearby WiFi networks and count how many are on the same or
-  /// overlapping channel as our current connection.
+  /// Speed in Mbps. Android reports -1 when it does not know it.
+  static double? _speed(Object? raw) {
+    final speed = (raw as num?)?.toDouble();
+    return speed == null || speed < 0 ? null : speed;
+  }
+
+  /// Count the nearby networks that share our channel or overlap with it.
   ///
-  /// For 2.4 GHz, channels overlap (±2 channels share spectrum).
-  /// For 5 GHz and 6 GHz, channels do not overlap.
-  /// Returns null if scan fails or no WiFi connection.
+  /// Null when it is not known: without a WiFi connection, or without access
+  /// to the location, which Android requires for a scan.
   Future<int?> getChannelCongestion() async {
-    if (!PlatformCapabilities.hasWifiScan) return null;
-
-    // Get current connection info
+    if (!hasScan) return null;
     final wifi = await getCurrentWifiInfo();
-    if (wifi == null || wifi.channel == null || wifi.frequency == null) {
-      return null;
-    }
+    final frequency = wifi?.frequency;
+    if (wifi == null || frequency == null) return null;
 
-    final myChannel = wifi.channel!;
-    final myFreq = wifi.frequency!;
-    final myBssid = wifi.bssid;
-
-    // Scan nearby networks
     final networks = await _channel.scanWifiNetworks();
-    if (networks == null) return null;
+    // A scan always finds at least our own network. An empty list means that
+    // Android is not telling.
+    if (networks == null || networks.isEmpty) return null;
 
-    int count = 0;
-    final is24Ghz = myFreq >= 2400 && myFreq <= 2500;
-
-    for (final net in networks) {
-      final bssid = net['bssid'] as String?;
-      // Skip our own network
-      if (bssid == myBssid) continue;
-
-      final channel = net['channel'] as int? ?? -1;
-      if (channel < 0) continue;
-
-      if (is24Ghz) {
-        // 2.4 GHz: channels within ±2 overlap (20 MHz width = 4 channels)
-        if ((channel - myChannel).abs() <= 2) count++;
-      } else {
-        // 5 GHz / 6 GHz: only exact same channel overlaps
-        if (channel == myChannel) count++;
-      }
-    }
-    return count;
+    return networks
+        .where((net) => net['bssid'] != wifi.bssid)
+        .where((net) =>
+            channelsOverlap(net['frequency'] as int? ?? 0, frequency))
+        .length;
   }
 }

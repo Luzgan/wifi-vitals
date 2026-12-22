@@ -1,25 +1,28 @@
 # WiFi Vitals
 
-Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. Provides a real-time dashboard with signal strength, latency, jitter, and packet loss — plus a heatmap feature for walking around a space and mapping WiFi coverage room by room.
+Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. Provides a real-time dashboard with signal strength, latency, jitter, and packet loss — plus maps: add the rooms of a home once, measure in them as often as needed, see the signal room by room.
 
 ## What the App Does
 
+Three sections in the bar at the bottom: Maps, Dashboard, Diagnostics. The app opens with the Dashboard, in the middle.
+
 - **Dashboard** — Live WiFi metrics (RSSI, latency, jitter, packet loss) with history charts and a signal quality hero widget
-- **Heatmap** — Dead-reckoning-based indoor WiFi survey: walk around with phone, collect measurement points every second, visualize as an interpolated heatmap with IDW. Supports multi-floor via barometer, wall drawing, room labels, loop-closure drift correction, and PNG export
+- **Maps** — A map has a name, floors and rooms and is kept. Rooms are added with the + at every free wall. Every survey starts from a map and belongs to it: tap the place you stand on, the app measures there for 6 seconds. A panel leads from room to room, but only the user decides when to go on. Colors spread from the readings and fade out where nothing was measured nearby. No sensors: counting steps was removed in 1.1, because steps at home are not equal. How it works: `HEATMAP.md`, keep it in step with the code
 - **Diagnostics** — DNS resolution checks and network troubleshooting
-- **About** — App version, changelog
+- **About** — App version, changelog, behind the (i) at the top
 
 ## Tech Stack
 
-- **Flutter 3.41+** / Dart 3.11+ — Android + iOS
-- **Riverpod** — State management (flutter_riverpod + riverpod_annotation)
+- **Flutter 3.50** / Dart 3.11+ — Android + iOS
+- **Riverpod 2** — State management (flutter_riverpod, no code generation)
 - **Freezed** — Immutable data models with code generation
-- **sqflite** — Local SQLite database for heatmap sessions/points/walls/labels
-- **sensors_plus** — Accelerometer (step detection) and barometer (floor detection)
-- **flutter_compass** — Compass heading for dead reckoning
-- **fl_chart** — Bar charts on dashboard
+- **sqflite** — Local SQLite database for maps (floors, rooms) and their surveys (readings)
 - **dart_ping** — ICMP ping for latency/jitter (Android); HTTP latency fallback (iOS)
 - **Platform channels** — Native Kotlin/Swift for WiFi info (RSSI, SSID, BSSID, frequency)
+
+### CI
+- The Flutter version is fixed in `.github/workflows/ci.yml`. Raise it together with Gradle, the Android plugin and Kotlin
+- Every run keeps the debug APK (`debug-apk`) and pictures of the screens (`screens`) for 14 days
 
 ### iOS Platform Limitations
 - **WiFi RSSI**: Estimated from normalized 0-1 signal via `NEHotspotNetwork` (flagged as `rssiEstimated`)
@@ -34,7 +37,7 @@ Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. P
 ```
 lib/
   main.dart                          # Entry point
-  app.dart                           # MaterialApp + routing
+  app.dart                           # MaterialApp, the bar at the bottom
   core/
     theme/app_theme.dart             # Colors, text styles
     platform/platform_capabilities.dart  # Centralized iOS vs Android capability flags
@@ -44,18 +47,19 @@ lib/
     services/                        # WiFi info service, ping service, DNS service
   features/
     dashboard/                       # Live metrics screen
-    heatmap/                         # Heatmap survey feature
+    heatmap/                         # Maps and surveys
       data/
         heatmap_database.dart        # SQLite operations
-        models/                      # HeatmapPoint, HeatmapSession, WallSegment, RoomLabel
-        services/                    # IDW interpolation, position tracking, floor detection, drift correction
+        models/                      # SurveyMap, SurveyFloor, Room, HeatmapSession (a survey), HeatmapPoint (old: WallSegment, RoomLabel)
+        services/                    # Walls and joined rooms, spreading the signal, measuring a place, what comes next, where a room fits
       presentation/
-        heatmap_tab.dart             # Session list + FAB
-        recording_screen.dart        # Active recording UI
-        session_detail_screen.dart   # Heatmap viewer + wall/label editing
-        step_calibration_sheet.dart  # Step length calibration
-        widgets/                     # HeatmapPainter, PathPainter, FloorCardSelector
-      providers/                     # Riverpod state (recording, sessions)
+        maps_tab.dart                # All maps, "New map"
+        map_screen.dart              # One map: its rooms and its surveys, "New survey"
+        plan_screen.dart             # Zoom, floors and layout, shared by the next two
+        rooms_screen.dart            # Adding and changing rooms
+        survey_screen.dart           # Measuring, guidance, result
+        widgets/                     # Zoomable view, painters, small pictures, panel, dialogs, list of floors
+      providers/                     # Maps and their surveys, SurveyController (one open plan)
     diagnostics/                     # DNS/network diagnostics
     about/                           # About screen + changelog
   platform/
@@ -71,7 +75,7 @@ lib/
 
 ### Verification — Always Run After Changes
 1. `flutter analyze` — fix all warnings and errors
-2. `flutter test` — run tests; fix code if tests fail due to regression; only modify tests if the change was intended to affect what the test covers
+2. `flutter test` — run tests (a new screen or state also gets a case in `test/extremes_test.dart`); fix code if tests fail due to regression; only modify tests if the change was intended to affect what the test covers
 3. `flutter build apk --debug` — Android build must succeed
 4. `flutter build ios --debug --no-codesign` — iOS build must succeed (requires Xcode)
 
@@ -87,7 +91,7 @@ lib/
 ### Security
 - Flag any potential security risks (command injection, data exposure, insecure storage, etc.)
 - WiFi data (SSID, BSSID) can be sensitive — never log or expose it to external services
-- SQLite database is local-only; never transmit heatmap data off-device without explicit user action (share/export)
+- SQLite database is local-only; never transmit heatmap data off-device without explicit user action
 
 ## Design Language
 

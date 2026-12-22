@@ -8,40 +8,34 @@ Real-time WiFi signal analyzer with indoor heatmap survey and network diagnostic
 
 ## Full Description (4000 char max)
 
-WiFi Vitals gives you complete visibility into your wireless network performance. Stop guessing why your WiFi feels slow — measure it, map it, and fix it.
+Why is the WiFi slow in this room? WiFi Vitals measures your connection, shows what the numbers mean and draws a map of the signal in your home.
 
 LIVE DASHBOARD
-Get instant insight into your WiFi connection with a clean, real-time dashboard:
-- Signal strength (RSSI) displayed as a clear quality score
-- Latency, jitter, and packet loss metrics with sparkline history charts
-- RX/TX link speed monitoring
-- Connection stability score that tracks quality over time
-- Channel congestion detection to identify interference from neighboring networks
+- Signal strength with a plain rating
+- Latency, jitter and packet loss with small history charts
+- Link speed in both directions
+- A stability score that shows how much the connection varies
+- Tap any value to read what it means
 
-INDOOR WIFI HEATMAP
-Walk through your home or office and build a detailed WiFi coverage map:
-- Automatic measurement collection as you walk using dead reckoning
-- IDW (Inverse Distance Weighting) interpolation for smooth, accurate heatmaps
-- Multi-floor support using your phone's barometer sensor
-- Draw walls and add room labels for clear reference
-- Loop-closure drift correction for precise positioning
-- Export heatmaps as PNG images to share with your IT team or ISP
+A MAP OF YOUR HOME
+- Add your rooms once, on as many floors as you have
+- Go from room to room, tap where you stand and wait 6 seconds
+- Measure as many spots in a room as you like
+- Colors show where the signal is strong, weak or missing
+- Where nothing was measured the colors fade, so you see what's still open
+- Measure again any time, for example after you moved the router
 
-Find dead zones, identify the best router placement, and verify coverage improvements — all without any special equipment.
+The sizes don't have to be exact. The colors between the spots you measured are an estimate, and the app doesn't know what your walls are made of.
 
-NETWORK DIAGNOSTICS
-Troubleshoot connectivity issues with built-in diagnostic tools:
-- DNS resolution testing against multiple providers
-- Quick health checks to isolate network problems
+NETWORK DETAILS
+- Security type, WiFi standard, channel and band
+- Number of nearby networks on your channel
+- DNS lookup times
 
-PRIVACY FIRST
-- All data stored locally on your device
-- No accounts required
-- No ads
-- No tracking or analytics
-- No data ever leaves your phone
-
-WiFi Vitals is a focused, professional tool for anyone who wants to understand and improve their wireless network — whether you're optimizing your home WiFi, surveying an office, or troubleshooting connectivity issues.
+PRIVACY
+- No account, no ads, no tracking
+- Your maps and surveys stay on your phone
+- To measure latency, the app pings a public Google server
 
 ## Category
 Tools

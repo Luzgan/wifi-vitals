@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -45,7 +45,8 @@ class FakePingService extends PingService {
   }) async {
     return const PingResult(
       averageLatency: 14.2,
-      packetLoss: 0.0,
+      sent: 3,
+      received: 3,
       jitter: 2.3,
     );
   }
@@ -58,7 +59,6 @@ class FakeDnsService extends DnsService {
       DnsResult(hostname: 'google.com', resolutionTimeMs: 12),
       DnsResult(hostname: 'cloudflare.com', resolutionTimeMs: 8),
       DnsResult(hostname: 'amazon.com', resolutionTimeMs: 22),
-      DnsResult(hostname: 'facebook.com', resolutionTimeMs: 18),
     ];
   }
 }
@@ -117,9 +117,9 @@ void main() {
       // Metric card labels are rendered uppercase
       expect(find.text('LATENCY', skipOffstage: false), findsOneWidget);
       expect(find.text('JITTER', skipOffstage: false), findsOneWidget);
-      expect(find.text('PKT LOSS', skipOffstage: false), findsOneWidget);
-      expect(find.text('RX SPEED', skipOffstage: false), findsOneWidget);
-      expect(find.text('TX SPEED', skipOffstage: false), findsOneWidget);
+      expect(find.text('PACKET LOSS', skipOffstage: false), findsOneWidget);
+      expect(find.text('RECEIVE', skipOffstage: false), findsOneWidget);
+      expect(find.text('SEND', skipOffstage: false), findsOneWidget);
       debugPrint('✓ Dashboard: all 5 metric card labels present');
 
       // Metric values are rendered inside RichText TextSpan (not plain Text),
@@ -137,13 +137,13 @@ void main() {
       }
 
       expect(richTextContains('14'), isTrue, reason: 'Latency value 14');
-      expect(richTextContains('866'), isTrue, reason: 'Rx Speed value 866');
-      expect(richTextContains('400'), isTrue, reason: 'Tx Speed value 400');
+      expect(richTextContains('866'), isTrue, reason: 'speed to receive');
+      expect(richTextContains('400'), isTrue, reason: 'speed to send');
       debugPrint('✓ Dashboard: metric values present in RichText');
 
       // Stability card should show collecting or a score
       final hasStability = find.text('Stability').evaluate().isNotEmpty ||
-          find.textContaining('Collecting').evaluate().isNotEmpty ||
+          find.textContaining('Measuring').evaluate().isNotEmpty ||
           find.text('STABILITY').evaluate().isNotEmpty;
       expect(hasStability, isTrue);
       debugPrint('✓ Dashboard: stability card present');
@@ -159,7 +159,7 @@ void main() {
       await pumpFor(tester, const Duration(seconds: 1));
 
       // Explanation sheet should show signal info
-      expect(find.text('Signal Strength'), findsOneWidget);
+      expect(find.text('Signal strength'), findsOneWidget);
       expect(find.textContaining('-52 dBm'), findsWidgets);
       debugPrint('✓ Dashboard: signal explanation sheet opens with RSSI value');
 
@@ -178,7 +178,7 @@ void main() {
       await pumpFor(tester, const Duration(seconds: 3));
 
       // Network details with actual values
-      expect(find.text('NETWORK DETAILS'), findsOneWidget);
+      expect(find.text('NETWORK'), findsOneWidget);
       expect(find.text('TestNetwork-5G', skipOffstage: false), findsWidgets); // badge + diag row
       expect(find.text('00:11:22:33:44:55'), findsOneWidget);
       expect(find.text('WPA3'), findsOneWidget);
@@ -186,96 +186,61 @@ void main() {
       debugPrint('✓ Diagnostics: network details populated');
 
       // Connection quality with values
-      expect(find.text('CONNECTION QUALITY'), findsOneWidget);
-      expect(find.text('Packet Loss'), findsOneWidget);
+      expect(find.text('CONNECTION'), findsOneWidget);
+      expect(find.text('Packet loss'), findsOneWidget);
       expect(find.text('Jitter'), findsOneWidget);
       expect(find.text('Latency'), findsOneWidget);
       debugPrint('✓ Diagnostics: connection quality rows present');
 
       // DNS resolution with fake data
-      expect(find.text('DNS RESOLUTION'), findsOneWidget);
+      expect(find.text('DNS LOOKUP'), findsOneWidget);
       expect(find.text('google'), findsOneWidget);
       expect(find.text('cloudflare'), findsOneWidget);
       expect(find.text('amazon'), findsOneWidget);
-      expect(find.text('facebook'), findsOneWidget);
       debugPrint('✓ Diagnostics: DNS resolution bars rendered');
     });
 
-    testWidgets('Heatmap tab empty state and calibration', (tester) async {
+    testWidgets('Maps: a new map starts with adding rooms', (tester) async {
       await tester.pumpWidget(buildTestApp());
       await pumpFor(tester, const Duration(seconds: 3));
 
-      // Navigate to Heatmap
-      await tester.tap(find.text('Heatmap'));
+      await tester.tap(find.text('Maps'));
       await pumpFor(tester, const Duration(seconds: 2));
+      expect(find.text('Map your home'), findsOneWidget);
 
-      // Empty state
-      expect(find.text('No surveys yet'), findsOneWidget);
-      expect(find.byIcon(Icons.add_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.straighten_rounded), findsOneWidget);
-      debugPrint('✓ Heatmap: empty state rendered');
-
-      // Open calibration sheet
-      await tester.tap(find.byIcon(Icons.straighten_rounded));
+      await tester.tap(find.text('New map'));
       await pumpFor(tester, const Duration(seconds: 1));
-
-      expect(find.byType(Slider), findsOneWidget);
-      debugPrint('✓ Heatmap: calibration sheet with slider opened');
-
-      // Dismiss
-      await tester.tapAt(const Offset(200, 50));
-      await pumpFor(tester, const Duration(seconds: 1));
-    });
-
-    testWidgets('Heatmap FAB opens calibration on first use', (tester) async {
-      await tester.pumpWidget(buildTestApp());
-      await pumpFor(tester, const Duration(seconds: 3));
-
-      await tester.tap(find.text('Heatmap'));
+      await tester.tap(find.text('Create map'));
       await pumpFor(tester, const Duration(seconds: 2));
+      expect(find.text('Add your first room'), findsNWidgets(2));
 
-      // Tap FAB
-      await tester.tap(find.byIcon(Icons.add_rounded));
+      await tester.tap(find.byTooltip('Back').last);
       await pumpFor(tester, const Duration(seconds: 2));
-
-      // Should show calibration (first use) or recording screen
-      final showedCalibration = find.byType(Slider).evaluate().isNotEmpty;
-      final showedRecording =
-          find.text('Steps').evaluate().isNotEmpty ||
-              find.text('Points').evaluate().isNotEmpty;
-      expect(
-        showedCalibration || showedRecording,
-        isTrue,
-        reason: 'FAB should open calibration or recording screen',
-      );
-      debugPrint(
-        '✓ Heatmap FAB: ${showedCalibration ? "calibration" : "recording"} opened',
-      );
+      expect(find.text('Map your home'), findsOneWidget);
     });
 
     testWidgets('About screen content and changelog', (tester) async {
       await tester.pumpWidget(buildTestApp());
       await pumpFor(tester, const Duration(seconds: 3));
 
-      // Navigate to About
-      await tester.tap(find.text('About'));
+      await tester.tap(find.byTooltip('About the app'));
       await pumpFor(tester, const Duration(seconds: 2));
 
-      expect(find.text('About This Project'), findsOneWidget);
-      expect(find.text('Changelog'), findsOneWidget);
+      expect(find.text('About the app'), findsOneWidget);
+      expect(find.text('What\'s new'), findsOneWidget);
       expect(find.text('Support on Ko-fi'), findsOneWidget);
       expect(
-        find.textContaining('WiFi Vitals started as a personal project'),
+        find.textContaining('I make WiFi Vitals in my spare time'),
         findsOneWidget,
       );
       debugPrint('✓ About: all content rendered');
 
       // Open changelog
-      await tester.tap(find.text('Changelog'));
+      await tester.tap(find.text('What\'s new'));
       await pumpFor(tester, const Duration(seconds: 1));
 
       final hasChangelog =
-          find.textContaining('Changelog').evaluate().length > 1 ||
+          find.textContaining('What\'s new').evaluate().length > 1 ||
               find.byType(BottomSheet).evaluate().isNotEmpty;
       expect(hasChangelog, isTrue);
       debugPrint('✓ About: changelog sheet opened');
@@ -285,56 +250,27 @@ void main() {
       await pumpFor(tester, const Duration(seconds: 1));
     });
 
-    testWidgets('Full swipe navigation across all tabs', (tester) async {
+    testWidgets('Swipes go to all sections', (tester) async {
       await tester.pumpWidget(buildTestApp());
       await pumpFor(tester, const Duration(seconds: 4));
 
-      // Start on Dashboard — verify connected state
-      expect(find.text('TestNetwork-5G'), findsWidgets);
-      debugPrint('✓ Swipe: starting on Dashboard (connected)');
-
-      // Swipe left → Diagnostics
-      await tester.fling(
-        find.byType(PageView),
-        const Offset(-300, 0),
-        1000,
-      );
-      await pumpFor(tester, const Duration(seconds: 2));
-      expect(find.text('NETWORK DETAILS'), findsOneWidget);
-      debugPrint('✓ Swipe: → Diagnostics');
-
-      // Swipe left → Heatmap
-      await tester.fling(
-        find.byType(PageView),
-        const Offset(-300, 0),
-        1000,
-      );
-      await pumpFor(tester, const Duration(seconds: 1));
-      expect(find.text('No surveys yet'), findsOneWidget);
-      debugPrint('✓ Swipe: → Heatmap');
-
-      // Swipe left → About
-      await tester.fling(
-        find.byType(PageView),
-        const Offset(-300, 0),
-        1000,
-      );
-      await pumpFor(tester, const Duration(seconds: 1));
-      expect(find.text('About This Project'), findsOneWidget);
-      debugPrint('✓ Swipe: → About');
-
-      // Swipe right 3 times → back to Dashboard
-      for (var i = 0; i < 3; i++) {
-        await tester.fling(
-          find.byType(PageView),
-          const Offset(300, 0),
-          1000,
-        );
-        await pumpFor(tester, const Duration(milliseconds: 500));
+      Future<void> swipe(double dx) async {
+        await tester.fling(find.byType(PageView), Offset(dx, 0), 1000);
+        await pumpFor(tester, const Duration(seconds: 2));
       }
 
+      // The dashboard is in the middle.
       expect(find.text('TestNetwork-5G'), findsWidgets);
-      debugPrint('✓ Swipe: ← back to Dashboard');
+      await swipe(-300);
+      expect(find.text('NETWORK'), findsOneWidget);
+      debugPrint('✓ Swipe: → Diagnostics');
+      await swipe(300);
+      await swipe(300);
+      expect(find.text('Map your home'), findsOneWidget);
+      debugPrint('✓ Swipe: ← Maps');
+      await swipe(-300);
+      expect(find.text('TestNetwork-5G'), findsWidgets);
+      debugPrint('✓ Swipe: back to Dashboard');
     });
   });
 
@@ -346,7 +282,7 @@ void main() {
 
       final hasLoading = find.text('Measuring WiFi...').evaluate().isNotEmpty;
       final hasDisconnected =
-          find.text('No WiFi Connection').evaluate().isNotEmpty;
+          find.text('No WiFi').evaluate().isNotEmpty;
       expect(
         hasLoading || hasDisconnected,
         isTrue,
