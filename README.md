@@ -10,7 +10,7 @@ A Flutter app for Android that measures a WiFi connection, explains the numbers 
 - Connection stability score (0–100, derived from signal + latency variance)
 - TX/RX link speeds (PHY-layer rates reported by the chipset)
 
-Every metric card is tappable — shows a rich explanation popup with highlighted values and a horizontal range gauge showing where your current reading falls within Excellent/Good/Fair/Poor zones.
+Every metric card is tappable — shows a rich explanation popup with highlighted values and a horizontal range gauge showing where your current reading falls, from Poor to Excellent (stability goes from Very jumpy to Steady).
 
 **Maps** — the signal at home, room by room:
 - Make a map once: a name, and rooms added with the + at every free wall, on as many floors as needed
@@ -102,7 +102,7 @@ Final = signal × 0.40 + latency × 0.60
 
 Uses absolute standard deviation, not coefficient of variation. CV was rejected because latency bouncing 10→40 ms gives CV of 0.68 (score 0), which is disproportionate — that variance is moderate, not catastrophic. Absolute stddev with a 30 ms threshold scores it around 70, which matches real-world perception.
 
-The explanation text is context-aware: a high stability score with weak signal or high latency explicitly notes that "stable doesn't mean good."
+A slow connection can be perfectly steady. So the scale says how steady it is (Very jumpy, Jumpy, Mostly steady, Steady), and with a weak signal or a high latency the popup adds that the connection can still feel slow.
 
 Requires 3 ticks of data. During collection, shows a progress indicator with filling dots.
 
@@ -110,9 +110,9 @@ Requires 3 ticks of data. During collection, shows a progress indicator with fil
 
 Tapping any metric card opens a bottom sheet with:
 - **Rich text** — dynamic values (e.g. "23 ms", "5 GHz") highlighted in bold blue for quick scanning
-- **Range gauge** — horizontal bar with colored zones (Excellent/Good/Fair/Poor) and a triangle marker at the current value
+- **Range gauge** — horizontal bar with equally wide colored zones and a triangle marker at the current value
 
-The content model uses a sealed class (`ExplanationItem`) with two variants: `ExplanationText` (rich `TextSpan` list) and `ExplanationGauge` (value + zones rendered via `CustomPaint`). Each metric defines its own gauge zones matching the color thresholds used in the dashboard tiles.
+The content model uses a sealed class (`ExplanationItem`) with two variants: `ExplanationText` (rich `TextSpan` list) and `ExplanationGauge` (value + zones rendered via `CustomPaint`). The texts are in `explanations.dart`. The scales are in `metric_scales.dart`, one per metric, and color the cards, the gauges and the rows in Diagnostics.
 
 ## UI Details
 

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../dashboard/presentation/widgets/connection_notices.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
 import '../../../core/platform/platform_capabilities.dart';
+import '../../../core/utils/metric_scales.dart';
 import '../../../core/utils/signal_utils.dart';
 import '../../../data/services/dns_service.dart';
 import '../../../data/services/wifi_info_service.dart';
@@ -95,7 +96,7 @@ class DiagnosticsScreen extends ConsumerWidget {
                         count == null
                             ? '--'
                             : '$count network${count == 1 ? '' : 's'}',
-                        _status(count?.toDouble(), good: 2, warn: 4),
+                        _crowdColor(count),
                       ),
                       loading: () => const _DiagRow('Others on it', 'Searching...'),
                       error: (_, _) => const _DiagRow('Others on it', '--'),
@@ -116,17 +117,17 @@ class DiagnosticsScreen extends ConsumerWidget {
                     packetLoss == null
                         ? '--'
                         : '${packetLoss.toStringAsFixed(1)}%',
-                    _status(packetLoss, good: 1, warn: 5),
+                    packetLossScale.colorOf(packetLoss),
                   ),
                   _DiagRow(
                     'Jitter',
                     _withUnit(ping?.jitter, 'ms', digits: 1),
-                    _status(ping?.jitter, good: 5, warn: 20),
+                    jitterScale.colorOf(ping?.jitter),
                   ),
                   _DiagRow(
                     'Latency',
                     _withUnit(ping?.averageLatency, 'ms'),
-                    _status(ping?.averageLatency, good: 50, warn: 100),
+                    latencyScale.colorOf(ping?.averageLatency),
                   ),
                 ],
         ),
@@ -178,12 +179,12 @@ class DiagnosticsScreen extends ConsumerWidget {
 String _withUnit(double? value, String unit, {int digits = 0}) =>
     value == null ? '--' : '${value.toStringAsFixed(digits)} $unit';
 
-/// Below [good] is good, below [warn] is a warning, the rest is bad.
-_Status _status(double? value, {required double good, required double warn}) {
-  if (value == null) return _Status.unknown;
-  if (value < good) return _Status.good;
-  return value < warn ? _Status.warn : _Status.bad;
-}
+Color _crowdColor(int? networks) => switch (networks) {
+      null => noValueColor,
+      < 2 => const Color(0xFF00C853),
+      < 4 => const Color(0xFFFF9100),
+      _ => const Color(0xFFFF5252),
+    };
 
 class _DiagCard extends StatelessWidget {
   final String title;
@@ -245,13 +246,12 @@ class _DiagRow extends StatelessWidget {
   final String label;
   final String value;
 
-  /// Shown as a dot in front of the value.
-  final _Status? status;
-  const _DiagRow(this.label, this.value, [this.status]);
+  /// The color of a dot in front of the value.
+  final Color? dot;
+  const _DiagRow(this.label, this.value, [this.dot]);
 
   @override
   Widget build(BuildContext context) {
-    final status = this.status;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 9),
@@ -275,12 +275,12 @@ class _DiagRow extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (status != null) ...[
+              if (dot != null) ...[
                 Container(
                   width: 7,
                   height: 7,
                   decoration: BoxDecoration(
-                      shape: BoxShape.circle, color: status.color),
+                      shape: BoxShape.circle, color: dot),
                 ),
                 const SizedBox(width: 6),
               ],
@@ -300,16 +300,6 @@ class _DiagRow extends StatelessWidget {
       ),
     );
   }
-}
-
-enum _Status {
-  good(Color(0xFF00C853)),
-  warn(Color(0xFFFF9100)),
-  bad(Color(0xFFFF5252)),
-  unknown(Color(0xFFBDBDBD));
-
-  final Color color;
-  const _Status(this.color);
 }
 
 class _DnsBar extends StatelessWidget {

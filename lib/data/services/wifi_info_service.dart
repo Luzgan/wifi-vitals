@@ -64,7 +64,7 @@ class WifiInfoService {
   /// Speed in Mbps. Android reports -1 when it does not know it.
   static double? _speed(Object? raw) {
     final speed = (raw as num?)?.toDouble();
-    return speed == null || speed < 0 ? null : speed;
+    return speed == null || speed <= 0 ? null : speed;
   }
 
   /// Count the nearby networks that share our channel or overlap with it.
