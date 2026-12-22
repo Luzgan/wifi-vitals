@@ -160,13 +160,13 @@ class _NewMapButton extends StatelessWidget {
 }
 
 /// How often a map was measured, like "3 surveys, the last on 21 Dec 2026".
-@visibleForTesting
-String surveysText(MapEntry entry) {
+String _surveysText(BuildContext context, MapEntry entry) {
   final sessions = entry.sessions;
   if (sessions.isEmpty) return 'No surveys yet';
   final at = sessions.first.createdAt;
-  final when =
-      isSameDay(at, DateTime.now()) ? 'today' : 'on ${dayText(at)}';
+  final when = isSameDay(at, DateTime.now())
+      ? 'today'
+      : 'on ${onOneLine(context, dayText(at))}';
   return sessions.length == 1
       ? '1 survey, $when'
       : '${sessions.length} surveys, the last $when';
@@ -212,7 +212,7 @@ class _MapCard extends StatelessWidget {
                       style: cardTitleStyle,
                     ),
                     Text(mapSizeText(entry), style: cardTextStyle),
-                    Text(surveysText(entry), style: cardTextStyle),
+                    Text(_surveysText(context, entry), style: cardTextStyle),
                   ],
                 ),
               ),

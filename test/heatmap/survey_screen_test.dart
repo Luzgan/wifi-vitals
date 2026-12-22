@@ -235,7 +235,7 @@ void main() {
       await measure(tester, 7, 2);
       await tapText(tester, 'Show the result');
       expect(find.text('Weakest spot: Office'), findsOneWidget);
-      expect(find.text('no\u00A0WiFi'), findsOneWidget);
+      expect(find.text('no WiFi'), findsOneWidget);
       expect(
           find.text('1st floor. 6 of 7 rooms measured. '
               'Still missing: Kitchen.'),
@@ -268,7 +268,7 @@ void main() {
             timestamp: DateTime(2026)));
       }
       await showSurvey(tester, viewing: true);
-      expect(find.text('Survey of 21\u00A0Dec\u00A02026'), findsOneWidget);
+      expect(find.text('Survey of 21 Dec 2026'), findsOneWidget);
       expect(find.textContaining('Every room measured.'), findsOneWidget);
       expect(painter(tester).marked, isEmpty);
       await tester.tapAt(on(tester, 1, 3));
@@ -331,7 +331,7 @@ void main() {
           timestamp: DateTime(2026)));
       await showSurvey(tester, viewing: true);
       expect(find.text('Weakest spot'), findsOneWidget);
-      expect(find.text('-55\u00A0dBm'), findsOneWidget);
+      expect(find.text('-55 dBm'), findsOneWidget);
       expect(find.text('1 spot measured.'), findsOneWidget);
       await saveScreen(tester, 'survey_17_old');
 

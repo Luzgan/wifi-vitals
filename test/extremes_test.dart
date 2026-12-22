@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -104,6 +105,24 @@ HeatmapPoint _point(String survey, double x, double y, int rssi) =>
         bssid: '',
         frequency: 5180,
         timestamp: DateTime(2026));
+
+/// Words that go on in the next line, like "202" and "6". Longer ones, like
+/// the names of some networks, have to.
+List<String> _splitWords(WidgetTester tester) => [
+      for (final paragraph
+          in tester.allRenderObjects.whereType<RenderParagraph>())
+        for (final word in RegExp(r'[A-Za-z0-9]{2,}')
+            .allMatches(paragraph.text.toPlainText()))
+          if (word[0]!.length <= 12 &&
+              paragraph
+                      .getBoxesForSelection(TextSelection(
+                          baseOffset: word.start, extentOffset: word.end))
+                      .map((box) => box.top.round())
+                      .toSet()
+                      .length >
+                  1)
+            '${word[0]} in "${paragraph.text.toPlainText()}"',
+    ];
 
 /// 40 maps with a survey each, or none. The first ones are extreme.
 Future<MemoryDatabase> _homes() async {
@@ -229,6 +248,8 @@ void main() {
         }
         await saveScreen(tester, 'x_${phone}_${name.replaceAll(' ', '_')}');
         expect(tester.takeException(), isNull);
+
+        expect(_splitWords(tester), isEmpty);
 
         // Buttons in a panel or a dialog are never pushed off the screen. The
         // names to choose from can scroll, and so can a page.

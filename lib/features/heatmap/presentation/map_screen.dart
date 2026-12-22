@@ -359,12 +359,15 @@ class _SurveyRow extends StatelessWidget {
   /// The day, and the time too when there were several on that day.
   String _when(BuildContext context) {
     final at = surveys[index].session.createdAt;
-    final day = dayText(at, today: index == 0 ? 'today' : 'Today');
+    final day = onOneLine(
+        context, dayText(at, today: index == 0 ? 'today' : 'Today'));
     final several = surveys
         .where((survey) => isSameDay(survey.session.createdAt, at))
         .skip(1)
         .isNotEmpty;
-    return several ? '$day, ${timeText(context, at)}' : day;
+    return several
+        ? '$day, ${onOneLine(context, timeText(context, at))}'
+        : day;
   }
 
   @override
@@ -402,7 +405,7 @@ class _SurveyRow extends StatelessWidget {
                     if (weakest != null)
                       Text(
                         '${weakestText(result, short: true)}, '
-                        '${signalText(weakest)}',
+                        '${onOneLine(context, signalText(weakest))}',
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: cardTextStyle,

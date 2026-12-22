@@ -212,7 +212,7 @@ void main() {
       await saveScreen(tester, 'maps_10_home');
 
       await tapText(tester, 'Last survey, 21\u00A0Dec\u00A02026');
-      expect(find.text('Survey of 21\u00A0Dec\u00A02026'), findsOneWidget);
+      expect(find.text('Survey of 21 Dec 2026'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Go on measuring'),
           findsOneWidget);
       await saveScreen(tester, 'maps_11_survey');
