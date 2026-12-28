@@ -34,8 +34,8 @@ class FloorPainter extends CustomPainter {
   /// measured outside of them, like on a balcony.
   final bool colorsOnlyInRooms;
 
-  /// Lines one meter apart, as a help for drawing.
-  final bool showGrid;
+  /// Whether the plan shows meters: a grid, and the size of every room.
+  final bool showMeters;
   final int? selectedPoint;
 
   /// The room to measure in, marked with a blue line around it.
@@ -62,7 +62,7 @@ class FloorPainter extends CustomPainter {
     required this.signal,
     this.colors,
     this.colorsOnlyInRooms = false,
-    this.showGrid = false,
+    this.showMeters = false,
     this.selectedPoint,
     this.marked = const [],
     this.fillMarked = false,
@@ -75,7 +75,7 @@ class FloorPainter extends CustomPainter {
     for (final room in rooms) {
       canvas.drawRect(roomRect(view, room), Paint()..color = Colors.white);
     }
-    if (showGrid) _paintGrid(canvas, size);
+    if (showMeters) _paintGrid(canvas, size);
 
     final image = colors;
     if (image != null) {
@@ -137,21 +137,26 @@ class FloorPainter extends CustomPainter {
     }
   }
 
+  /// A line every meter and a fainter one every half meter.
   void _paintGrid(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = mapInk.withValues(alpha: 0.08)
+    // Far out, so many lines would be a gray surface.
+    final step = view.scale < 12
+        ? 5.0
+        : view.scale < 22
+            ? 1.0
+            : 0.5;
+    Paint line(int i) => Paint()
+      ..color = mapInk.withValues(alpha: step == 0.5 && i.isOdd ? 0.045 : 0.1)
       ..strokeWidth = 1;
-    // Far out, one line per meter would be a gray surface.
-    final step = view.scale < 12 ? 5 : 1;
-    final from = view.toPlan(Offset(0, size.height));
-    final to = view.toPlan(Offset(size.width, 0));
-    for (var x = (from.dx / step).ceil() * step; x <= to.dx; x += step) {
-      final dx = view.toCanvas(x.toDouble(), 0).dx;
-      canvas.drawLine(Offset(dx, 0), Offset(dx, size.height), paint);
+    final from = view.toPlan(Offset(0, size.height)) / step;
+    final to = view.toPlan(Offset(size.width, 0)) / step;
+    for (var i = from.dx.ceil(); i <= to.dx; i++) {
+      final dx = view.toCanvas(i * step, 0).dx;
+      canvas.drawLine(Offset(dx, 0), Offset(dx, size.height), line(i));
     }
-    for (var y = (from.dy / step).ceil() * step; y <= to.dy; y += step) {
-      final dy = view.toCanvas(0, y.toDouble()).dy;
-      canvas.drawLine(Offset(0, dy), Offset(size.width, dy), paint);
+    for (var i = from.dy.ceil(); i <= to.dy; i++) {
+      final dy = view.toCanvas(0, i * step).dy;
+      canvas.drawLine(Offset(0, dy), Offset(size.width, dy), line(i));
     }
   }
 
@@ -160,16 +165,18 @@ class FloorPainter extends CustomPainter {
   void _paintNames(Canvas canvas) {
     for (final boxes in joinRooms(rooms)) {
       final largest = boxes.reduce((a, b) => b.area > a.area ? b : a);
-      if (largest.name.isEmpty) continue;
-      if (changing != null && largest.id == changing) continue;
-      final rect = roomRect(view, largest).deflate(6);
-      if (rect.width <= 0 || rect.height <= 0) continue;
-      if (longestWord(largest.name, textScale) > rect.width) continue;
-      final text = nameText(largest.name, textScale)
-        ..layout(maxWidth: rect.width);
-      final at = _placeFor(text, rect);
-      if (at != null) text.paint(canvas, at);
-      text.dispose();
+      for (final box in showMeters ? boxes : [largest]) {
+        if (changing != null && box.id == changing) continue;
+        final name = box == largest ? box.name : '';
+        final size = showMeters ? _sizeOnPlan(box) : null;
+        final rect = roomRect(view, box).deflate(6);
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        final text = _fitting(name, size, rect.size);
+        if (text == null) continue;
+        final at = _placeFor(text, rect);
+        if (at != null) text.paint(canvas, at);
+        text.dispose();
+      }
     }
     for (final label in labels) {
       final text = nameText(label.name, textScale)..layout();
@@ -178,11 +185,23 @@ class FloorPainter extends CustomPainter {
     }
   }
 
+  /// The name with the size below it, or what of it fits into [space].
+  TextPainter? _fitting(String name, String? size, Size space) {
+    for (final (name, size) in [(name, size), (name, null), ('', size)]) {
+      if (name.isEmpty && size == null) continue;
+      final widest = math.max(
+          longestWord(name, textScale), longestWord(size ?? '', textScale));
+      if (widest > space.width) continue;
+      final text = nameText(name, textScale, size: size)
+        ..layout(maxWidth: space.width);
+      if (text.height <= space.height) return text;
+      text.dispose();
+    }
+    return null;
+  }
+
   /// Where [text] fits into [rect]: at the top, or else at the bottom.
   Offset? _placeFor(TextPainter text, Rect rect) {
-    if (text.height > rect.height) {
-      return null;
-    }
     final away = readingRadius(view) + 2;
     for (final at in [
       rect.topLeft,
@@ -204,7 +223,7 @@ class FloorPainter extends CustomPainter {
       old.signal != signal ||
       old.colors != colors ||
       old.colorsOnlyInRooms != colorsOnlyInRooms ||
-      old.showGrid != showGrid ||
+      old.showMeters != showMeters ||
       old.selectedPoint != selectedPoint ||
       old.fillMarked != fillMarked ||
       old.changing != changing ||
@@ -212,10 +231,25 @@ class FloorPainter extends CustomPainter {
       !listEquals(old.marked, marked);
 }
 
-/// The name of a room, readable on every color.
-TextPainter nameText(String name, double scale) => TextPainter(
+/// The name of a room and its [size] below it, readable on every color.
+TextPainter nameText(String name, double scale,
+        {String? size, bool open = false}) =>
+    TextPainter(
       text: TextSpan(
         text: name,
+        children: [
+          if (size != null)
+            TextSpan(
+              text: name.isEmpty ? size : '\n$size',
+              style: open
+                  ? const TextStyle(
+                      color: Color(0xFF007ACC), fontWeight: FontWeight.w700)
+                  : TextStyle(
+                      fontSize: 12 * scale,
+                      color: mapInk.withValues(alpha: 0.7),
+                      fontWeight: FontWeight.w500),
+            ),
+        ],
         style: TextStyle(
           fontFamily: appFontFamily,
           fontSize: 13 * scale,
@@ -286,7 +320,7 @@ class FloorOverlayPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 4,
       );
-      _paintName(canvas, room.name, rect);
+      _paintName(canvas, room, rect);
       for (final (dot, _) in sideDots(rect)) {
         canvas.drawCircle(dot, 13, Paint()..color = mapBlue);
         canvas.drawCircle(dot, 11, Paint()..color = Colors.white);
@@ -308,18 +342,29 @@ class FloorOverlayPainter extends CustomPainter {
     }
   }
 
-  /// In the middle, below the upper dot. Left out when it does not fit.
-  void _paintName(Canvas canvas, String name, Rect rect) {
-    final width = rect.width - 12;
-    if (longestWord(name, textScale) > width) return;
-    final text = nameText(name, textScale)
-      ..textAlign = TextAlign.center
-      ..layout(maxWidth: width);
-    if (text.height <= rect.height - 34) {
-      text.paint(canvas,
-          Offset(rect.center.dx - text.width / 2, rect.top + 17));
+  /// The name and the size in the middle, between the dots. What does not fit
+  /// is left out.
+  void _paintName(Canvas canvas, Room room, Rect rect) {
+    final size = _sizeOnPlan(room);
+    for (final (name, size) in [
+      (room.name, size),
+      ('', size),
+      (room.name, null),
+    ]) {
+      final wide = longestWord(name, textScale) <= rect.width - 12 &&
+          longestWord(size ?? '', textScale) <= rect.width - 30;
+      if (!wide) continue;
+      final text = nameText(name, textScale, size: size, open: true)
+        ..textAlign = TextAlign.center
+        ..layout(maxWidth: rect.width - 12);
+      final fits = text.height <= rect.height - 34;
+      if (fits) {
+        text.paint(canvas,
+            Offset(rect.center.dx - text.width / 2, rect.top + 17));
+      }
+      text.dispose();
+      if (fits) return;
     }
-    text.dispose();
   }
 
   static void _paintCentered(
@@ -365,3 +410,6 @@ String roomSize(Room room) {
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
   return '${meters(room.width)} × ${meters(room.height)} m';
 }
+
+/// The same, but it never breaks into two lines.
+String _sizeOnPlan(Room room) => roomSize(room).replaceAll(' ', '\u00A0');

@@ -355,7 +355,7 @@ abstract class PlanScreenState<T extends ConsumerStatefulWidget>
                     signal: (_colorsFor ?? data).signal,
                     colors: _colors,
                     colorsOnlyInRooms: data.measuredOnlyInRooms,
-                    showGrid: changesRooms,
+                    showMeters: changesRooms,
                     selectedPoint: marks.pointId,
                     marked: marks.room,
                     fillMarked: marks.fillRoom,

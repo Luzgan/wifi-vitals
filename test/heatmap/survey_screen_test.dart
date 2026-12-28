@@ -110,6 +110,19 @@ void main() {
       expect(find.byTooltip('Add a room above Bedroom'), findsNothing);
       await saveScreen(tester, 'survey_7_change');
 
+      // The size follows the finger, half a meter at a time.
+      final finger = await tester.startGesture(on(tester, 9, 6.5));
+      for (final x in [9.5, 10.5, 9.6]) {
+        await finger.moveTo(on(tester, x, 6.5));
+        await tester.pump();
+      }
+      expect(find.text('4.5 × 3 m'), findsOneWidget);
+      await saveScreen(tester, 'survey_7_dragging');
+      await finger.moveTo(on(tester, 9, 6.5));
+      await finger.up();
+      await settle(tester);
+      expect((bedroom().left, bedroom().width), (5.0, 4.0));
+
       // The right wall, then the upper one.
       await drag(tester, on(tester, 9, 6.5), on(tester, 8, 6.5));
       expect((bedroom().left, bedroom().width), (5.0, 3.0));
@@ -167,6 +180,16 @@ void main() {
       expect(find.text('Bedroom'), findsOneWidget);
       expect(find.text('Room 5 of 5'), findsOneWidget);
       await saveScreen(tester, 'survey_6_flat');
+    });
+
+    testWidgets('a good and a bad reading in one room', (tester) async {
+      await addHome(db, measured: false);
+      await showSurvey(tester);
+      wifi.rssi = -42;
+      await measure(tester, 1, 1.5);
+      wifi.rssi = -80;
+      await measure(tester, 4.2, 1.5);
+      await saveScreen(tester, 'survey_8_good_and_bad');
     });
 
     testWidgets('one stays in a room and measures as often as one likes',

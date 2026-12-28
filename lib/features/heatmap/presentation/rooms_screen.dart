@@ -358,7 +358,8 @@ class _RoomsScreenState extends PlanScreenState<RoomsScreen> {
     return GuidePanel(
       title: nameOf(room),
       count: size,
-      text: 'Drag a blue dot to change the size. Drag the room to move it.',
+      text: 'Drag a blue dot to resize in half-meter steps. Drag the room to '
+          'move it.',
       actions: [
         done,
         GuideAction('Rename', () => setState(() => _naming = true)),
