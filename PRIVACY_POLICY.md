@@ -1,7 +1,7 @@
 # Privacy Policy
 
 **WiFi Vitals**
-**Effective Date: December 21, 2026**
+**Effective Date: December 28, 2026**
 
 ## Introduction
 
@@ -23,7 +23,7 @@ The App reads the following to show and map the quality of your connection:
 
 ### Maps and Surveys
 
-A map stores its name, the floors and rooms you add, and their names. A survey stores for every place you measure: the position on your plan, the signal strength, the network name, the access point identifier, the frequency and the time.
+A map stores its name, the floors and rooms you add, and their names. A survey stores for every place you measure: the position on your plan, the signal strength, the network name, the access point identifier, the frequency and the time. It also stores where on the plan you placed your routers.
 
 ### Location Permission
 
