@@ -36,7 +36,7 @@ void main() {
       appName: 'WiFi Vitals',
       packageName: 'app',
       version: '1.1.0',
-      buildNumber: '4',
+      buildNumber: '5',
       buildSignature: '',
     );
     return loadFonts();
@@ -110,8 +110,20 @@ void main() {
     await tester.tap(find.byTooltip('About the app'));
     await wait(tester);
     expect(find.text('What\'s new'), findsOneWidget);
-    expect(find.text('Version 1.1.0 (4)'), findsOneWidget);
+    expect(find.text('Version 1.1.0 (5)'), findsOneWidget);
     await saveScreen(tester, 'sections_about');
+
+    final opened = <Object?>[];
+    const browser = MethodChannel('plugins.flutter.io/url_launcher');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(browser,
+        (call) async {
+      opened.add((call.arguments as Map)['url']);
+      return true;
+    });
+    await tester.tap(find.text('Privacy policy'));
+    await wait(tester);
+    expect(opened, ['https://luzgan.github.io/wifi-vitals/']);
+
     await tester.tap(find.byTooltip('Back'));
     await wait(tester);
     expect(find.text('LATENCY'), findsOneWidget);

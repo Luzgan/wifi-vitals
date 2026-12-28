@@ -98,11 +98,17 @@ class _AboutScreenState extends State<AboutScreen> {
 
         const SizedBox(height: 32),
 
-        // ── Changelog button ──
+        // ── Changelog and privacy policy ──
         _ActionCard(
           icon: Icons.history_rounded,
           label: 'What\'s new',
           onTap: () => showChangelogSheet(context),
+        ),
+        const SizedBox(height: 10),
+        _ActionCard(
+          icon: Icons.lock_outline_rounded,
+          label: 'Privacy policy',
+          onTap: () => _open('https://luzgan.github.io/wifi-vitals/'),
         ),
 
         const SizedBox(height: 28),
@@ -133,7 +139,7 @@ class _AboutScreenState extends State<AboutScreen> {
         // ── Ko-fi button ──
         Center(
           child: GestureDetector(
-            onTap: _openKofi,
+            onTap: () => _open('https://ko-fi.com/lukaszholc'),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
               decoration: BoxDecoration(
@@ -174,10 +180,8 @@ class _AboutScreenState extends State<AboutScreen> {
     );
   }
 
-  Future<void> _openKofi() async {
-    final uri = Uri.parse('https://ko-fi.com/lukaszholc');
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
-  }
+  Future<void> _open(String url) =>
+      launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 }
 
 // ── Reusable tappable card ──
