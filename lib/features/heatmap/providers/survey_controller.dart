@@ -7,6 +7,7 @@ import '../data/models/heatmap_point.dart';
 import '../data/models/heatmap_session.dart';
 import '../data/models/room.dart';
 import '../data/models/room_label.dart';
+import '../data/models/router_spot.dart';
 import '../data/models/survey_floor.dart';
 import '../data/models/survey_map.dart';
 import '../data/models/wall_segment.dart';
@@ -34,6 +35,7 @@ class SurveyState {
   /// Everything below is for all floors.
   final List<Room> rooms;
   final List<HeatmapPoint> points;
+  final List<RouterSpot> routers;
 
   /// From maps made before version 1.1, always on floor 0.
   final List<WallSegment> oldWalls;
@@ -49,6 +51,7 @@ class SurveyState {
     this.floor = 0,
     this.rooms = const [],
     this.points = const [],
+    this.routers = const [],
     this.oldWalls = const [],
     this.oldLabels = const [],
     this.measuring,
@@ -59,6 +62,7 @@ class SurveyState {
     int? floor,
     List<Room>? rooms,
     List<HeatmapPoint>? points,
+    List<RouterSpot>? routers,
     Measuring? Function()? measuring,
   }) =>
       SurveyState(
@@ -69,6 +73,7 @@ class SurveyState {
         floor: floor ?? this.floor,
         rooms: rooms ?? this.rooms,
         points: points ?? this.points,
+        routers: routers ?? this.routers,
         oldWalls: oldWalls,
         oldLabels: oldLabels,
         measuring: measuring == null ? this.measuring : measuring(),
@@ -78,6 +83,8 @@ class SurveyState {
       rooms.where((r) => r.floor == level).toList();
   List<HeatmapPoint> pointsOn(int level) =>
       points.where((p) => p.floor == level).toList();
+  List<RouterSpot> routersOn(int level) =>
+      routers.where((r) => r.floor == level).toList();
   List<WallSegment> oldWallsOn(int level) => level == 0 ? oldWalls : const [];
   List<RoomLabel> oldLabelsOn(int level) => level == 0 ? oldLabels : const [];
 }
@@ -95,7 +102,7 @@ final surveyProvider = StateNotifierProvider.autoDispose
   );
 });
 
-/// The floors and rooms of a map, and the readings of one of its surveys.
+/// The floors and rooms of a map, and what belongs to one of its surveys.
 /// Every change is stored at once.
 class SurveyController extends StateNotifier<SurveyState> {
   final OpenPlan plan;
@@ -123,6 +130,9 @@ class SurveyController extends StateNotifier<SurveyState> {
     final points = sessionId == null
         ? const <HeatmapPoint>[]
         : await db.getPoints(sessionId);
+    final routers = sessionId == null
+        ? const <RouterSpot>[]
+        : await db.getRouters(sessionId);
     final walls = await db.getWalls(mapId);
     final labels = await db.getLabels(mapId);
     if (!mounted) return;
@@ -134,6 +144,7 @@ class SurveyController extends StateNotifier<SurveyState> {
       floor: _firstFloor(floors, rooms),
       rooms: rooms,
       points: points,
+      routers: routers,
       oldWalls: walls,
       oldLabels: labels,
     );
@@ -180,8 +191,8 @@ class SurveyController extends StateNotifier<SurveyState> {
     ]);
   }
 
-  /// Delete a floor with its rooms, and what all surveys measured there. The
-  /// last one stays.
+  /// Delete a floor with its rooms, and what all surveys have there. The last
+  /// one stays.
   Future<void> deleteFloor(int level) async {
     if (state.floors.length < 2) return;
     cancelMeasuring();
@@ -195,6 +206,7 @@ class SurveyController extends StateNotifier<SurveyState> {
       floor: closest.level,
       rooms: state.rooms.where((r) => r.floor != level).toList(),
       points: state.points.where((p) => p.floor != level).toList(),
+      routers: state.routers.where((r) => r.floor != level).toList(),
     );
   }
 
@@ -219,6 +231,31 @@ class SurveyController extends StateNotifier<SurveyState> {
     state = state.copyWith(
         rooms: state.rooms.where((r) => r.id != roomId).toList());
     await db.deleteRoom(roomId);
+  }
+
+  // ── Routers ──
+
+  /// Store a router on the current floor and return it with its id.
+  Future<RouterSpot> addRouter(double x, double y) async {
+    final router = RouterSpot(
+        sessionId: plan.sessionId!, floor: state.floor, x: x, y: y);
+    final stored = router.copyWith(id: await db.addRouter(router));
+    if (mounted) state = state.copyWith(routers: [...state.routers, stored]);
+    return stored;
+  }
+
+  Future<void> moveRouter(RouterSpot router) async {
+    // Shown before it is stored, so that it does not jump back.
+    state = state.copyWith(routers: [
+      for (final r in state.routers) r.id == router.id ? router : r,
+    ]);
+    await db.updateRouter(router);
+  }
+
+  Future<void> deleteRouter(int routerId) async {
+    state = state.copyWith(
+        routers: state.routers.where((r) => r.id != routerId).toList());
+    await db.deleteRouter(routerId);
   }
 
   // ── Readings ──

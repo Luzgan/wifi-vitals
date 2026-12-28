@@ -20,6 +20,7 @@ const changelog = <ChangelogEntry>[
       'Maps: tap where you stand, on as many floors as your home has',
       'Maps: the app takes you from room to room and shows the weakest spot',
       'Maps: colors fade where nothing was measured nearby',
+      'Maps: mark where your router stands, or all of them',
       'Maps: your old surveys are here too, each as a map of its own',
       'New bar at the bottom, with the dashboard in the middle',
       'WiFi without internet no longer shows as disconnected',

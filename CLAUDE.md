@@ -7,7 +7,7 @@ Flutter app (Android + iOS) for measuring and visualizing WiFi signal quality. P
 Three sections in the bar at the bottom: Maps, Dashboard, Diagnostics. The app opens with the Dashboard, in the middle.
 
 - **Dashboard** — Live WiFi metrics (RSSI, latency, jitter, packet loss) with history charts and a signal quality hero widget
-- **Maps** — A map has a name, floors and rooms and is kept. Rooms are added with the + at every free wall. Every survey starts from a map and belongs to it: tap the place you stand on, the app measures there for 6 seconds. A panel leads from room to room, but only the user decides when to go on. Colors spread from the readings and fade out where nothing was measured nearby. No sensors: counting steps was removed in 1.1, because steps at home are not equal. How it works: `HEATMAP.md`, keep it in step with the code
+- **Maps** — A map has a name, floors and rooms and is kept. Rooms are added with the + at every free wall. Every survey starts from a map and belongs to it: tap the place you stand on, the app measures there for 6 seconds. A panel leads from room to room, but only the user decides when to go on. Routers can be placed on the plan and are kept with each survey. Colors spread from the readings and fade out where nothing was measured nearby. No sensors: counting steps was removed in 1.1, because steps at home are not equal. How it works: `HEATMAP.md`, keep it in step with the code
 - **Diagnostics** — DNS resolution checks and network troubleshooting
 - **About** — App version, changelog, behind the (i) at the top
 
@@ -16,7 +16,7 @@ Three sections in the bar at the bottom: Maps, Dashboard, Diagnostics. The app o
 - **Flutter 3.50** / Dart 3.11+ — Android + iOS
 - **Riverpod 2** — State management (flutter_riverpod, no code generation)
 - **Freezed** — Immutable data models with code generation
-- **sqflite** — Local SQLite database for maps (floors, rooms) and their surveys (readings)
+- **sqflite** — Local SQLite database for maps (floors, rooms) and their surveys (readings, routers)
 - **dart_ping** — ICMP ping for latency/jitter (Android); HTTP latency fallback (iOS)
 - **Platform channels** — Native Kotlin/Swift for WiFi info (RSSI, SSID, BSSID, frequency)
 
@@ -51,7 +51,7 @@ lib/
     heatmap/                         # Maps and surveys
       data/
         heatmap_database.dart        # SQLite operations
-        models/                      # SurveyMap, SurveyFloor, Room, HeatmapSession (a survey), HeatmapPoint (old: WallSegment, RoomLabel)
+        models/                      # SurveyMap, SurveyFloor, Room, HeatmapSession (a survey), HeatmapPoint, RouterSpot (old: WallSegment, RoomLabel)
         services/                    # Walls and joined rooms, spreading the signal, measuring a place, what comes next, where a room fits
       presentation/
         maps_tab.dart                # All maps, "New map"
@@ -59,6 +59,7 @@ lib/
         plan_screen.dart             # Zoom, floors and layout, shared by the next two
         rooms_screen.dart            # Adding and changing rooms
         survey_screen.dart           # Measuring, guidance, result
+        router_placing.dart          # Placing routers in a survey
         widgets/                     # Zoomable view, painters, small pictures, panel, dialogs, list of floors
       providers/                     # Maps and their surveys, SurveyController (one open plan)
     diagnostics/                     # DNS/network diagnostics

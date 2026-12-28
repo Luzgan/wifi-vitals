@@ -16,6 +16,7 @@ Every metric card is tappable — shows a rich explanation popup with highlighte
 - Make a map once: a name, and rooms added with the + at every free wall, on as many floors as needed
 - Start a survey from the map as often as you like, for example before and after moving the router. The map keeps all of them
 - The app leads from room to room: stand somewhere, tap that place on the plan, wait 6 seconds. Measure as many places in a room as you like, and go on when you want
+- Mark where the router stands, or several of them. A new survey remembers it, and every older one keeps its own
 - Colors spread from the measured places and fade out where nothing was measured nearby. Walls make a reading say less about the other side
 - At the end it names the weakest place and the rooms without a reading
 - How it works, step by step: [HEATMAP.md](HEATMAP.md)

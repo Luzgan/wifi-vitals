@@ -18,6 +18,7 @@ import 'package:wifi_measure/features/diagnostics/presentation/diagnostics_scree
 import 'package:wifi_measure/features/heatmap/data/models/heatmap_point.dart';
 import 'package:wifi_measure/features/heatmap/data/models/heatmap_session.dart';
 import 'package:wifi_measure/features/heatmap/data/models/room.dart';
+import 'package:wifi_measure/features/heatmap/data/models/router_spot.dart';
 import 'package:wifi_measure/features/heatmap/data/models/survey_floor.dart';
 import 'package:wifi_measure/features/heatmap/data/models/survey_map.dart';
 import 'package:wifi_measure/features/heatmap/presentation/map_screen.dart';
@@ -162,6 +163,15 @@ Future<MemoryDatabase> _homes() async {
   for (var i = 0; i < 60; i++) {
     await db.addPoint(
         _point('0', 0.6 + (i % 10) * 0.9, 0.5 + (i ~/ 10) * 0.8, -35 - i));
+  }
+
+  // 12 routers on the same floor, and one on another.
+  for (var i = 0; i < 13; i++) {
+    await db.addRouter(RouterSpot(
+        sessionId: '0',
+        floor: i == 12 ? 2 : 0,
+        x: 0.4 + (i % 4) * 4.6,
+        y: 0.4 + (i ~/ 4) * 4.2));
   }
 
   // A building of 80 m, and a room that nobody gave a name.
@@ -402,6 +412,28 @@ void main() {
       await tap(t, find.byTooltip('Change $_long'));
       await tap(t, find.text('Delete'));
     });
+    Finder routerButton() => find.byWidgetPredicate((w) => w is TextButton);
+    check('house routers', house, then: (t) => tap(t, routerButton()));
+    check('house next router', house, then: (t) async {
+      await tap(t, routerButton());
+      await t.ensureVisible(find.text('Add another'));
+      await tap(t, find.text('Add another'));
+    });
+    check('router question', const SurveyScreen(
+        mapId: '3', sessionId: '3', asksForRouter: true));
+    check('router placed', const SurveyScreen(
+        mapId: '3', sessionId: '3', asksForRouter: true), then: (t) async {
+      await t.tapAt(t.getCenter(plan) +
+          Offset(t.getSize(plan).height / 8, 0));
+      await t.pump(const Duration(milliseconds: 500));
+    });
+    check('router in a building', survey('1'), then: (t) async {
+      await tap(t, routerButton());
+      await t.tapAt(t.getCenter(plan));
+      await t.pump(const Duration(milliseconds: 500));
+    });
+    check('router on an empty floor', survey('5'),
+        then: (t) => tap(t, routerButton()));
     check('building', survey('1'));
     check('building measuring', survey('1'),
         then: (t) => t.tapAt(t.getCenter(plan)));

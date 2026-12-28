@@ -5,6 +5,7 @@ import 'package:wifi_measure/features/heatmap/data/models/heatmap_point.dart';
 import 'package:wifi_measure/features/heatmap/data/models/heatmap_session.dart';
 import 'package:wifi_measure/features/heatmap/data/models/room.dart';
 import 'package:wifi_measure/features/heatmap/data/models/room_label.dart';
+import 'package:wifi_measure/features/heatmap/data/models/router_spot.dart';
 import 'package:wifi_measure/features/heatmap/data/models/survey_floor.dart';
 import 'package:wifi_measure/features/heatmap/data/models/survey_map.dart';
 import 'package:wifi_measure/features/heatmap/data/models/wall_segment.dart';
@@ -31,6 +32,7 @@ class MemoryDatabase extends HeatmapDatabase {
   final floors = <SurveyFloor>[];
   final rooms = <Room>[];
   final points = <HeatmapPoint>[];
+  final routers = <RouterSpot>[];
   final walls = <WallSegment>[];
   final labels = <RoomLabel>[];
   int _lastId = 0;
@@ -55,12 +57,21 @@ class MemoryDatabase extends HeatmapDatabase {
     floors.removeWhere((f) => f.mapId == id);
     rooms.removeWhere((r) => r.mapId == id);
     points.removeWhere((p) => sessions[p.sessionId]?.mapId == id);
+    routers.removeWhere((r) => sessions[r.sessionId]?.mapId == id);
     sessions.removeWhere((_, s) => s.mapId == id);
   }
 
   @override
-  Future<void> createSession(HeatmapSession session) async =>
-      sessions[session.id] = session;
+  Future<void> createSession(
+    HeatmapSession session, {
+    List<RouterSpot> routers = const [],
+  }) async {
+    sessions[session.id] = session;
+    for (final router in routers) {
+      await addRouter(router.copyWith(sessionId: session.id));
+    }
+  }
+
   @override
   Future<List<HeatmapSession>> getSessions(String mapId) async => sessions
       .values
@@ -74,6 +85,7 @@ class MemoryDatabase extends HeatmapDatabase {
   Future<void> deleteSession(String id) async {
     sessions.remove(id);
     points.removeWhere((p) => p.sessionId == id);
+    routers.removeWhere((r) => r.sessionId == id);
   }
 
   @override
@@ -97,6 +109,8 @@ class MemoryDatabase extends HeatmapDatabase {
     rooms.removeWhere((r) => r.mapId == mapId && r.floor == level);
     points.removeWhere(
         (p) => sessions[p.sessionId]?.mapId == mapId && p.floor == level);
+    routers.removeWhere(
+        (r) => sessions[r.sessionId]?.mapId == mapId && r.floor == level);
   }
 
   @override
@@ -113,6 +127,22 @@ class MemoryDatabase extends HeatmapDatabase {
       rooms[rooms.indexWhere((r) => r.id == room.id)] = room;
   @override
   Future<void> deleteRoom(int id) async => rooms.removeWhere((r) => r.id == id);
+
+  @override
+  Future<int> addRouter(RouterSpot router) async {
+    routers.add(router.copyWith(id: ++_lastId));
+    return _lastId;
+  }
+
+  @override
+  Future<void> updateRouter(RouterSpot router) async =>
+      routers[routers.indexWhere((r) => r.id == router.id)] = router;
+  @override
+  Future<void> deleteRouter(int id) async =>
+      routers.removeWhere((r) => r.id == id);
+  @override
+  Future<List<RouterSpot>> getRouters(String sessionId) async =>
+      routers.where((r) => r.sessionId == sessionId).toList();
 
   @override
   Future<int> addPoint(HeatmapPoint point) async {

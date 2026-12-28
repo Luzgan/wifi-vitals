@@ -160,10 +160,22 @@ class _BarScrollState extends State<BarScroll> {
 class ScreenHeader extends StatelessWidget {
   final String title;
   final Widget? trailing;
-  const ScreenHeader(this.title, {super.key, this.trailing});
+
+  /// A button with an icon, instead of [trailing].
+  final HeaderAction? action;
+  const ScreenHeader(this.title, {super.key, this.trailing, this.action});
+
+  static const _back = 52.0;
+  static const _titleStyle = TextStyle(
+    fontFamily: appFontFamily,
+    fontSize: 17,
+    fontWeight: FontWeight.w700,
+    color: mapInk,
+  );
 
   @override
   Widget build(BuildContext context) {
+    final action = this.action;
     return DecoratedBox(
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -174,7 +186,8 @@ class ScreenHeader extends StatelessWidget {
           IconButton(
             onPressed: () => Navigator.maybePop(context),
             tooltip: 'Back',
-            constraints: const BoxConstraints.tightFor(width: 52, height: 52),
+            constraints:
+                const BoxConstraints.tightFor(width: _back, height: 52),
             icon: const Icon(Icons.arrow_back_rounded, color: mapInk),
           ),
           Expanded(
@@ -185,17 +198,93 @@ class ScreenHeader extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  color: mapInk,
-                ),
+                style: _titleStyle,
               ),
             ),
           ),
-          trailing ?? const SizedBox(width: 16),
+          if (action != null)
+            _HeaderButton(action, showsLabel: _hasSpaceFor(action, context))
+          else
+            trailing ?? const SizedBox(width: 16),
         ],
       ),
+    );
+  }
+
+  /// Whether the text of the button fits too. A title that would be complete
+  /// without it goes first.
+  bool _hasSpaceFor(HeaderAction action, BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    double widthOf(String text, TextStyle style, TextScaler scaler) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    final screen = MediaQuery.sizeOf(context).width;
+    if (scaler.scale(15) / 15 * 220 > screen) return false;
+    final title = widthOf(
+        this.title, _titleStyle, scaler.clamp(maxScaleFactor: 1.3));
+    final label = widthOf(action.label, panelButtonText, scaler);
+    final left = screen - _back - _HeaderButton.iconWidth(context);
+    return title > left || title <= left - label - _HeaderButton.gap;
+  }
+}
+
+/// The button at the right of a [ScreenHeader].
+class HeaderAction {
+  final String label;
+  final Widget Function(double size, Color color) icon;
+  final VoidCallback onTap;
+  const HeaderAction(this.label, {required this.icon, required this.onTap});
+}
+
+class _HeaderButton extends StatelessWidget {
+  final HeaderAction action;
+  final bool showsLabel;
+  const _HeaderButton(this.action, {required this.showsLabel});
+
+  static const gap = 7.0;
+  static const _left = 10.0;
+  static const _right = 16.0;
+
+  static double _iconSize(BuildContext context) =>
+      MediaQuery.textScalerOf(context)
+          .clamp(maxScaleFactor: 1.4)
+          .scale(22);
+  static double iconWidth(BuildContext context) =>
+      _left + _iconSize(context) + _right;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = action.icon(_iconSize(context), actionBlue);
+    return TextButton(
+      onPressed: action.onTap,
+      style: const ButtonStyle(
+        minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+        padding: WidgetStatePropertyAll(
+            EdgeInsets.only(left: _left, right: _right)),
+        shape: WidgetStatePropertyAll(RoundedRectangleBorder()),
+        textStyle: WidgetStatePropertyAll(panelButtonText),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.standard,
+        foregroundColor: WidgetStatePropertyAll(actionBlue),
+      ),
+      child: showsLabel
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                icon,
+                const SizedBox(width: gap),
+                Text(action.label, maxLines: 1),
+              ],
+            )
+          : Tooltip(message: action.label, child: icon),
     );
   }
 }

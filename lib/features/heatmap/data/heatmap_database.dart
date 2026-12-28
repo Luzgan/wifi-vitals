@@ -4,11 +4,13 @@ import 'models/heatmap_point.dart';
 import 'models/heatmap_session.dart';
 import 'models/room.dart';
 import 'models/room_label.dart';
+import 'models/router_spot.dart';
 import 'models/survey_floor.dart';
 import 'models/survey_map.dart';
 import 'models/wall_segment.dart';
 
-/// Maps with their floors and rooms, and surveys with their readings.
+/// Maps with their floors and rooms, and surveys with their readings and
+/// routers.
 class HeatmapDatabase {
   /// Where the database file is. Null means the app's own folder.
   final String? path;
@@ -24,7 +26,7 @@ class HeatmapDatabase {
         '${(await getApplicationDocumentsDirectory()).path}/heatmap.db';
     return openDatabase(
       file,
-      version: 5,
+      version: 6,
       onCreate: (db, version) async {
         for (final table in _tables.keys) {
           await _createTable(db, table);
@@ -41,7 +43,13 @@ class HeatmapDatabase {
           // from air pressure and mean nothing.
           await db.update('points', {'floor': 0});
         }
-        if (oldVersion < 5) await _splitSurveys(db, oldVersion);
+        if (oldVersion < 5) {
+          await _splitSurveys(db, oldVersion);
+        } else if (oldVersion < 6) {
+          await db.execute('ALTER TABLE sessions '
+              'ADD COLUMN knowsRouters INTEGER NOT NULL DEFAULT 0');
+        }
+        if (oldVersion < 6) await _createTable(db, 'routers');
       },
     );
   }
@@ -143,6 +151,7 @@ class HeatmapDatabase {
       id TEXT PRIMARY KEY,
       mapId TEXT NOT NULL,
       createdAt TEXT NOT NULL,
+      knowsRouters INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (mapId) REFERENCES maps(id) ON DELETE CASCADE
     ''',
     'points': '''
@@ -160,6 +169,14 @@ class HeatmapDatabase {
       packetLoss REAL,
       jitter REAL,
       timestamp TEXT NOT NULL,
+      FOREIGN KEY (sessionId) REFERENCES sessions(id) ON DELETE CASCADE
+    ''',
+    'routers': '''
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sessionId TEXT NOT NULL,
+      floor INTEGER NOT NULL,
+      x REAL NOT NULL,
+      y REAL NOT NULL,
       FOREIGN KEY (sessionId) REFERENCES sessions(id) ON DELETE CASCADE
     ''',
   };
@@ -200,9 +217,11 @@ class HeatmapDatabase {
   Future<void> deleteMap(String id) async {
     final db = await database;
     await db.transaction((txn) async {
-      await txn.delete('points',
-          where: 'sessionId IN (SELECT id FROM sessions WHERE mapId = ?)',
-          whereArgs: [id]);
+      for (final table in ['points', 'routers']) {
+        await txn.delete(table,
+            where: 'sessionId IN (SELECT id FROM sessions WHERE mapId = ?)',
+            whereArgs: [id]);
+      }
       for (final table in ['sessions', 'floors', 'rooms', 'walls', 'labels']) {
         await txn.delete(table, where: 'mapId = ?', whereArgs: [id]);
       }
@@ -239,18 +258,22 @@ class HeatmapDatabase {
     return rows.isNotEmpty;
   }
 
-  /// Delete a floor with its rooms and with what surveys measured on it. A
-  /// survey that has nothing left goes too.
+  /// Delete a floor with its rooms, and with the readings and routers that
+  /// surveys have on it. A survey without any reading left goes too.
   Future<void> deleteFloor(String mapId, int level) async {
     final db = await database;
     await db.transaction((txn) async {
-      await txn.delete('points',
-          where: 'floor = ? '
-              'AND sessionId IN (SELECT id FROM sessions WHERE mapId = ?)',
-          whereArgs: [level, mapId]);
+      for (final table in ['points', 'routers']) {
+        await txn.delete(table,
+            where: 'floor = ? '
+                'AND sessionId IN (SELECT id FROM sessions WHERE mapId = ?)',
+            whereArgs: [level, mapId]);
+      }
       await txn.delete('sessions',
           where: 'mapId = ? AND id NOT IN (SELECT sessionId FROM points)',
           whereArgs: [mapId]);
+      await txn.delete('routers',
+          where: 'sessionId NOT IN (SELECT id FROM sessions)');
       await txn.delete('rooms',
           where: 'mapId = ? AND floor = ?', whereArgs: [mapId, level]);
       await txn.delete('floors',
@@ -302,9 +325,19 @@ class HeatmapDatabase {
 
   // ── Surveys ──
 
-  Future<void> createSession(HeatmapSession session) async {
+  /// Store a new survey, with [routers] where they stood in another one.
+  Future<void> createSession(
+    HeatmapSession session, {
+    List<RouterSpot> routers = const [],
+  }) async {
     final db = await database;
-    await db.insert('sessions', session.toMap());
+    await db.transaction((txn) async {
+      await txn.insert('sessions', session.toMap());
+      for (final router in routers) {
+        await txn.insert(
+            'routers', router.copyWith(sessionId: session.id).toMap());
+      }
+    });
   }
 
   /// The surveys of a map, the newest first. One in which nothing was measured
@@ -324,13 +357,42 @@ class HeatmapDatabase {
     return rows.map(HeatmapSession.fromMap).firstOrNull;
   }
 
-  /// Delete a survey with its readings. The map stays.
+  /// Delete a survey with its readings and routers. The map stays.
   Future<void> deleteSession(String id) async {
     final db = await database;
     await db.transaction((txn) async {
-      await txn.delete('points', where: 'sessionId = ?', whereArgs: [id]);
+      for (final table in ['points', 'routers']) {
+        await txn.delete(table, where: 'sessionId = ?', whereArgs: [id]);
+      }
       await txn.delete('sessions', where: 'id = ?', whereArgs: [id]);
     });
+  }
+
+  // ── Routers ──
+
+  /// Store a router and return its id.
+  Future<int> addRouter(RouterSpot router) async {
+    final db = await database;
+    return db.insert('routers', router.toMap());
+  }
+
+  Future<void> updateRouter(RouterSpot router) async {
+    final db = await database;
+    await db.update('routers', router.toMap(),
+        where: 'id = ?', whereArgs: [router.id]);
+  }
+
+  Future<void> deleteRouter(int id) async {
+    final db = await database;
+    await db.delete('routers', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// The routers of a survey, in the order they were placed.
+  Future<List<RouterSpot>> getRouters(String sessionId) async {
+    final db = await database;
+    final rows = await db.query('routers',
+        where: 'sessionId = ?', whereArgs: [sessionId], orderBy: 'id ASC');
+    return rows.map(RouterSpot.fromMap).toList();
   }
 
   // ── Readings ──

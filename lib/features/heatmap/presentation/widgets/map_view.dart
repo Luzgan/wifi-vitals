@@ -42,6 +42,17 @@ MapBounds? boundsOf({
   );
 }
 
+/// [bounds], made larger so that a place with some space around it fits.
+MapBounds withPlace(MapBounds bounds, double x, double y) {
+  const around = 0.6;
+  return (
+    left: math.min(bounds.left, x - around),
+    bottom: math.min(bounds.bottom, y - around),
+    right: math.max(bounds.right, x + around),
+    top: math.max(bounds.top, y + around),
+  );
+}
+
 /// Whether all of [content] is in [bounds].
 bool isInside(MapBounds content, MapBounds bounds) =>
     content.left >= bounds.left &&

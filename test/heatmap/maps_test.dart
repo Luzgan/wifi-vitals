@@ -85,6 +85,8 @@ void main() {
     await tapText(tester, 'New survey');
     // The message does not follow into the survey.
     expect(find.text('Home is saved.'), findsNothing);
+    expect(find.text('Where\'s your router?'), findsOneWidget);
+    await tapText(tester, 'Skip');
     expect(find.text('Room 1 of 2'), findsOneWidget);
     expect(find.text('Rooms'), findsNothing);
     expect(find.byTooltip('Floor above'), findsNothing);
@@ -183,6 +185,7 @@ void main() {
           height: 5));
       await showMap(tester);
       await tapText(tester, 'New survey');
+      await tapText(tester, 'Skip');
       await measure(tester, 2, 2);
       await goBack(tester);
       expect(find.text('Finish this survey?'), findsNothing);
@@ -239,6 +242,53 @@ void main() {
       expect(db.points, isEmpty);
       expect(db.rooms, hasLength(homeBoxes.length));
       expect(find.textContaining('None yet.'), findsOneWidget);
+    });
+
+    testWidgets('asks for the router once, and the next one knows it',
+        (tester) async {
+      await addHome(db, measured: false);
+      await showMap(tester);
+      await tapText(tester, 'New survey');
+      expect(find.text('Where\'s your router?'), findsOneWidget);
+      await tester.tapAt(on(tester, 0.5, 1));
+      await settle(tester);
+      await tapText(tester, 'Done');
+      await measure(tester, 1, 2);
+      await goBack(tester);
+      await tapText(tester, 'Finish survey');
+
+      await tapText(tester, 'New survey');
+      expect(find.text('Room 1 of 5'), findsOneWidget);
+      expect(painter(tester).routers.single.x, closeTo(0.5, 0.01));
+      // Moved in the new survey only.
+      await tapText(tester, 'Router');
+      await tester.tapAt(on(tester, 8.5, 7.5));
+      await settle(tester);
+      await tapText(tester, 'Done');
+      await measure(tester, 7, 7);
+      await goBack(tester);
+      await tapText(tester, 'Finish survey');
+      expect(db.routers.map((r) => r.x.round()), [1, 9]);
+    });
+
+    testWidgets('asks nothing when the router was skipped before',
+        (tester) async {
+      await addHome(db);
+      await showMap(tester);
+      await tapText(tester, 'New survey');
+      expect(find.text('Room 1 of 5'), findsOneWidget);
+    });
+
+    testWidgets('asks for the router on a map from before', (tester) async {
+      await addHome(db);
+      await db.createSession(HeatmapSession(
+          id: 'survey',
+          mapId: 'home',
+          createdAt: DateTime(2026, 12, 21, 14),
+          knowsRouters: false));
+      await showMap(tester);
+      await tapText(tester, 'New survey');
+      expect(find.text('Where\'s your router?'), findsOneWidget);
     });
 
     testWidgets('a double tap starts only one', (tester) async {
