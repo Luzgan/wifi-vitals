@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/models/heatmap_session.dart';
+import '../data/models/router_spot.dart';
 import '../data/models/survey_floor.dart';
 import '../providers/heatmap_providers.dart';
 import 'rooms_screen.dart';
@@ -91,24 +92,42 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Future<void> _newSurvey() async {
     if (_busy) return;
     _busy = true;
+    final db = ref.read(heatmapDatabaseProvider);
+    final last = (await db.getSessions(widget.mapId)).firstOrNull;
+    // Most routers never move.
+    final routers =
+        last == null ? const <RouterSpot>[] : await db.getRouters(last.id);
     final session = HeatmapSession(
       id: const Uuid().v4(),
       mapId: widget.mapId,
       createdAt: DateTime.now(),
     );
-    await ref.read(heatmapDatabaseProvider).createSession(session);
+    await db.createSession(session, routers: routers);
     _busy = false;
-    if (mounted) await _openSurvey(session.id);
+    if (!mounted) return;
+    await _openSurvey(
+      session.id,
+      // Once for every map.
+      asksForRouter: routers.isEmpty && !(last?.knowsRouters ?? false),
+    );
   }
 
-  Future<void> _openSurvey(String id, {bool viewing = false}) async {
+  Future<void> _openSurvey(
+    String id, {
+    bool viewing = false,
+    bool asksForRouter = false,
+  }) async {
     if (_busy) return;
     _busy = true;
     final db = ref.read(heatmapDatabaseProvider);
     final before = await db.getPoints(id);
     if (!mounted) return;
     await _open(SurveyScreen(
-        mapId: widget.mapId, sessionId: id, viewing: viewing));
+      mapId: widget.mapId,
+      sessionId: id,
+      viewing: viewing,
+      asksForRouter: asksForRouter,
+    ));
     _busy = false;
 
     final points = await db.getPoints(id);

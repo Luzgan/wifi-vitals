@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/models/heatmap_point.dart';
 import '../data/models/room.dart';
+import '../data/models/router_spot.dart';
 import '../data/models/survey_floor.dart';
 import '../data/services/floor_plan.dart';
 import '../data/services/spot_reading.dart';
@@ -32,7 +33,23 @@ class PlanMarks {
   /// Whether [room] is blue inside too.
   final bool fillRoom;
 
-  const PlanMarks({this.pointId, this.room = const [], this.fillRoom = false});
+  /// The router that is chosen.
+  final int? routerId;
+
+  /// How a router looks while it is under the finger.
+  final RouterSpot? draggedRouter;
+
+  /// Whether routers are placed right now. They then cover the readings.
+  final bool routersOnTop;
+
+  const PlanMarks({
+    this.pointId,
+    this.room = const [],
+    this.fillRoom = false,
+    this.routerId,
+    this.draggedRouter,
+    this.routersOnTop = false,
+  });
 }
 
 /// A screen with the plan of a home: one floor at a time, and a panel below it
@@ -70,6 +87,7 @@ abstract class PlanScreenState<T extends ConsumerStatefulWidget>
   // ── The floor on the screen ──
   FloorData? _data;
   (List<Room>, List<HeatmapPoint>, int)? _dataFor;
+  List<RouterSpot>? _routersFor;
   ui.Image? _colors;
   FloorData? _colorsFor;
 
@@ -81,6 +99,9 @@ abstract class PlanScreenState<T extends ConsumerStatefulWidget>
   bool get changesRooms;
 
   String titleOf(SurveyState survey);
+
+  /// The button at the top.
+  HeaderAction? headerAction(SurveyState survey) => null;
 
   bool showsFloorBar(SurveyState survey) => survey.floors.length > 1;
 
@@ -133,10 +154,14 @@ abstract class PlanScreenState<T extends ConsumerStatefulWidget>
   /// What is on the current floor, worked out again only when it changed.
   FloorData _dataOf(SurveyState survey) {
     final key = (survey.rooms, survey.points, survey.floor);
-    if (_data == null || key != _dataFor) {
+    // Routers do not change the colors, which are the slow part.
+    final signal = key == _dataFor ? _data?.signal : null;
+    if (signal == null || !identical(survey.routers, _routersFor)) {
       _dataFor = key;
-      _data = FloorData.of(survey, survey.floor);
-      unawaited(_renderColors(_data!));
+      _routersFor = survey.routers;
+      final data =
+          _data = FloorData.of(survey, survey.floor, signal: signal);
+      if (signal == null) unawaited(_renderColors(data));
     }
     return _data!;
   }
@@ -144,7 +169,7 @@ abstract class PlanScreenState<T extends ConsumerStatefulWidget>
   Future<void> _renderColors(FloorData data) async {
     final image = await renderSignal(data.signal);
     // The floor may have changed again in the meantime.
-    if (!mounted || !identical(data, _data)) return;
+    if (!mounted || !identical(data.signal, _data?.signal)) return;
     setState(() {
       _colors = image;
       _colorsFor = data;
@@ -168,7 +193,7 @@ abstract class PlanScreenState<T extends ConsumerStatefulWidget>
       body: SafeArea(
         child: Column(
           children: [
-            ScreenHeader(titleOf(survey)),
+            ScreenHeader(titleOf(survey), action: headerAction(survey)),
             if (showsFloorBar(survey))
               FloorBar(
                 name: floor.name,
@@ -319,6 +344,7 @@ abstract class PlanScreenState<T extends ConsumerStatefulWidget>
         ? data.rooms
         : data.rooms.where((r) => r.id != dragged.id).toList();
     final marks = marksOf(survey, data);
+    final router = marks.draggedRouter;
     final measuring = survey.measuring;
     final left = measuring == null
         ? Duration.zero
@@ -352,11 +378,18 @@ abstract class PlanScreenState<T extends ConsumerStatefulWidget>
                     walls: dragged == null ? data.walls : wallsOf(rooms),
                     labels: data.labels,
                     points: data.points,
+                    routers: router == null
+                        ? data.routers
+                        : data.routers
+                            .where((r) => r.id != router.id)
+                            .toList(),
                     signal: (_colorsFor ?? data).signal,
                     colors: _colors,
                     colorsOnlyInRooms: data.measuredOnlyInRooms,
                     showMeters: changesRooms,
                     selectedPoint: marks.pointId,
+                    selectedRouter: marks.routerId,
+                    routersOnTop: marks.routersOnTop,
                     marked: marks.room,
                     fillMarked: marks.fillRoom,
                     changing: changing?.id,
@@ -368,6 +401,7 @@ abstract class PlanScreenState<T extends ConsumerStatefulWidget>
                 painter: FloorOverlayPainter(
                   view: _view,
                   room: changing,
+                  router: router,
                   measuringAt: measuring == null
                       ? null
                       : Offset(measuring.x, measuring.y),

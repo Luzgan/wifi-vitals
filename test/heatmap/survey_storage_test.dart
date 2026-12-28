@@ -160,6 +160,41 @@ void main() {
     expect(await db.getFloors('home'), hasLength(1));
   });
 
+  test('every survey keeps its own routers', () async {
+    final first = await create();
+    await first.measure(1, 1);
+    final router = await first.addRouter(0.5, 2);
+    await first.addFloor(above: true);
+    await first.addRouter(3, 3);
+    expect(first.state.routersOn(0).single.x, 0.5);
+    expect(first.state.routersOn(1).single.y, 3);
+
+    await db.createSession(
+      HeatmapSession(
+          id: 'second', mapId: 'home', createdAt: DateTime(2026, 12, 22)),
+      routers: await db.getRouters('first'),
+    );
+    final second = await open('home', survey: 'second');
+    await second.measure(1, 1);
+    expect(second.state.routers.map((r) => (r.floor, r.x, r.y)),
+        [(0, 0.5, 2.0), (1, 3.0, 3.0)]);
+    await second.moveRouter(second.state.routers.first.copyWith(x: 4));
+    await second.deleteRouter(second.state.routers.last.id!);
+    expect((await db.getRouters('second')).single.x, 4);
+
+    // The first one stayed as it was.
+    expect((await db.getRouters('first')).map((r) => r.id).first, router.id);
+    expect((await db.getRouters('first')).map((r) => r.x), [0.5, 3]);
+
+    // A floor takes its routers along, and a survey too.
+    await first.deleteFloor(1);
+    expect(first.state.routers, hasLength(1));
+    expect(await db.getRouters('first'), hasLength(1));
+    await db.deleteSession('first');
+    expect((await (await db.database).query('routers')).single['sessionId'],
+        'second');
+  });
+
   test('the first 3 seconds do not count', () async {
     final survey = await create();
     wifi.rssi = -40; // still from the place before
@@ -203,6 +238,7 @@ void main() {
     final survey = await create();
     await survey.addRoom(box(0));
     await survey.measure(1, 1);
+    await survey.addRouter(1, 1);
     survey.dispose();
     final real = await db.database;
     await real.insert(
@@ -214,7 +250,9 @@ void main() {
     await db.deleteMap('home');
     expect((await db.getMaps()).single.id, 'other');
     expect((await real.query('floors')).single['mapId'], 'other');
-    for (final table in ['sessions', 'rooms', 'points', 'walls', 'labels']) {
+    for (final table in [
+      'sessions', 'rooms', 'points', 'routers', 'walls', 'labels', //
+    ]) {
       expect(await real.query(table), isEmpty, reason: table);
     }
   });
@@ -267,6 +305,7 @@ void main() {
       expect((await db.getMaps()).single.name, 'Old');
       final session = (await db.getSessions('a')).single;
       expect(session.createdAt, DateTime(2026, 3, 1, 10));
+      expect(session.knowsRouters, isFalse);
       final survey = (await open('a', survey: session.id)).state;
       expect(survey.floors.single.name, 'Ground floor');
       expect(survey.pointsOn(0).single.rssi, -61);
@@ -282,6 +321,61 @@ void main() {
       expect(await db.getMaps(), hasLength(2));
     });
   }
+
+  test('surveys from database version 5 have no routers yet', () async {
+    final path = '${folder.path}/old.db';
+    final old =
+        await openDatabase(path, version: 5, onCreate: (db, _) async {
+      for (final table in [
+        "maps (id TEXT PRIMARY KEY, name TEXT NOT NULL, "
+            "createdAt TEXT NOT NULL)",
+        "floors (mapId TEXT NOT NULL, level INTEGER NOT NULL, "
+            "name TEXT NOT NULL, PRIMARY KEY (mapId, level))",
+        "rooms (id INTEGER PRIMARY KEY AUTOINCREMENT, mapId TEXT NOT NULL, "
+            "floor INTEGER NOT NULL, name TEXT NOT NULL, x REAL NOT NULL, "
+            "y REAL NOT NULL, width REAL NOT NULL, height REAL NOT NULL)",
+        "walls (id INTEGER PRIMARY KEY AUTOINCREMENT, mapId TEXT NOT NULL, "
+            "x1 REAL NOT NULL, y1 REAL NOT NULL, x2 REAL NOT NULL, "
+            "y2 REAL NOT NULL)",
+        "labels (id INTEGER PRIMARY KEY AUTOINCREMENT, mapId TEXT NOT NULL, "
+            "x REAL NOT NULL, y REAL NOT NULL, name TEXT NOT NULL)",
+        "sessions (id TEXT PRIMARY KEY, mapId TEXT NOT NULL, "
+            "createdAt TEXT NOT NULL)",
+        "points (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "sessionId TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, "
+            "floor INTEGER NOT NULL DEFAULT 0, rssi INTEGER NOT NULL, "
+            "connected INTEGER NOT NULL DEFAULT 1, ssid TEXT, bssid TEXT, "
+            "frequency INTEGER, latency REAL, packetLoss REAL, jitter REAL, "
+            "timestamp TEXT NOT NULL)",
+      ]) {
+        await db.execute('CREATE TABLE $table');
+      }
+    });
+    await old.insert('maps',
+        {'id': 'home', 'name': 'Home', 'createdAt': '2026-12-20T10:00:00'});
+    await old
+        .insert('floors', {'mapId': 'home', 'level': 0, 'name': 'Ground'});
+    await old.insert('sessions',
+        {'id': 'a', 'mapId': 'home', 'createdAt': '2026-12-20T10:00:00'});
+    await old.insert('points', {
+      'sessionId': 'a',
+      'x': 1.5,
+      'y': 2,
+      'rssi': -61,
+      'timestamp': '2026-12-20T10:00:01',
+    });
+    await old.close();
+
+    db = HeatmapDatabase(path: path);
+    expect((await db.getSessions('home')).single.knowsRouters, isFalse);
+    final survey = await open('home', survey: 'a');
+    expect(survey.state.points.single.rssi, -61);
+    expect(survey.state.routers, isEmpty);
+    await survey.addRouter(1, 2);
+    expect((await db.getRouters('a')).single.y, 2);
+    await addSurvey('new');
+    expect((await db.getSession('new'))!.knowsRouters, isTrue);
+  });
 
   test('surveys from database version 4 become maps', () async {
     final path = '${folder.path}/old.db';
@@ -361,6 +455,8 @@ void main() {
 
     // Rooms and surveys can still be added.
     final again = await open('a', survey: 'a');
+    await again.addRouter(1, 2);
+    expect(await db.getRouters('a'), hasLength(1));
     expect((await again.addRoom(box(0))).id, greaterThan(21));
     await again.measure(1, 1);
     expect(await db.getPoints('a'), hasLength(2));

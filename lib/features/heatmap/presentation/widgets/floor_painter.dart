@@ -6,10 +6,12 @@ import '../../../../core/theme/app_theme.dart';
 import '../../data/models/heatmap_point.dart';
 import '../../data/models/room.dart';
 import '../../data/models/room_label.dart';
+import '../../data/models/router_spot.dart';
 import '../../data/services/floor_plan.dart';
 import '../../data/services/free_places.dart';
 import '../../data/services/signal_map.dart';
 import 'map_view.dart';
+import 'router_pin.dart';
 import 'signal_color.dart';
 
 const mapInk = Color(0xFF1A1A2E);
@@ -18,13 +20,14 @@ const mapBlue = Color(0xFF0099FF);
 /// How large the dot of a reading is. Smaller on a plan that is far away.
 double readingRadius(MapView view) => (view.scale * 0.24).clamp(3.5, 7.0);
 
-/// Paints one floor: rooms, colors, walls, readings and names.
+/// Paints one floor: rooms, colors, walls, names, routers and readings.
 class FloorPainter extends CustomPainter {
   final MapView view;
   final List<Room> rooms;
   final List<Wall> walls;
   final List<RoomLabel> labels;
   final List<HeatmapPoint> points;
+  final List<RouterSpot> routers;
 
   /// The colors, and the area they belong to.
   final SignalMap signal;
@@ -37,6 +40,10 @@ class FloorPainter extends CustomPainter {
   /// Whether the plan shows meters: a grid, and the size of every room.
   final bool showMeters;
   final int? selectedPoint;
+  final int? selectedRouter;
+
+  /// Whether routers cover the readings, and not the other way around.
+  final bool routersOnTop;
 
   /// The room to measure in, marked with a blue line around it.
   final List<Room> marked;
@@ -59,11 +66,14 @@ class FloorPainter extends CustomPainter {
     this.walls = const [],
     this.labels = const [],
     this.points = const [],
+    this.routers = const [],
     required this.signal,
     this.colors,
     this.colorsOnlyInRooms = false,
     this.showMeters = false,
     this.selectedPoint,
+    this.selectedRouter,
+    this.routersOnTop = false,
     this.marked = const [],
     this.fillMarked = false,
     this.changing,
@@ -126,6 +136,7 @@ class FloorPainter extends CustomPainter {
 
     _paintNames(canvas);
 
+    if (!routersOnTop) _paintRouters(canvas);
     final radius = readingRadius(view);
     for (final point in points) {
       final center = view.toCanvas(point.x, point.y);
@@ -134,6 +145,18 @@ class FloorPainter extends CustomPainter {
             Paint()..color = mapBlue);
       }
       drawReading(canvas, center, point, radius: radius);
+    }
+    if (routersOnTop) _paintRouters(canvas);
+  }
+
+  void _paintRouters(Canvas canvas) {
+    // The selected one is on top of the others.
+    for (final selected in [false, true]) {
+      for (final router in routers) {
+        if ((router.id == selectedRouter) != selected) continue;
+        RouterPin.at(view, router.x, router.y)
+            .paint(canvas, selected: selected);
+      }
     }
   }
 
@@ -161,7 +184,7 @@ class FloorPainter extends CustomPainter {
   }
 
   /// Write every name that has space in its room. One that does not fit, or
-  /// would cover a reading, is left out until the plan is larger.
+  /// would cover a reading or a router, is left out until the plan is larger.
   void _paintNames(Canvas canvas) {
     for (final boxes in joinRooms(rooms)) {
       final largest = boxes.reduce((a, b) => b.area > a.area ? b : a);
@@ -207,8 +230,12 @@ class FloorPainter extends CustomPainter {
       rect.topLeft,
       rect.bottomLeft - Offset(0, text.height),
     ]) {
-      final box = (at & text.size).inflate(away);
-      if (!points.any((p) => box.contains(view.toCanvas(p.x, p.y)))) return at;
+      final box = at & text.size;
+      final isFree = !points.any((p) =>
+              box.inflate(away).contains(view.toCanvas(p.x, p.y))) &&
+          !routers.any((r) =>
+              RouterPin.at(view, r.x, r.y).body.inflate(3).overlaps(box));
+      if (isFree) return at;
     }
     return null;
   }
@@ -220,11 +247,14 @@ class FloorPainter extends CustomPainter {
       old.walls != walls ||
       old.labels != labels ||
       old.points != points ||
+      !listEquals(old.routers, routers) ||
       old.signal != signal ||
       old.colors != colors ||
       old.colorsOnlyInRooms != colorsOnlyInRooms ||
       old.showMeters != showMeters ||
       old.selectedPoint != selectedPoint ||
+      old.selectedRouter != selectedRouter ||
+      old.routersOnTop != routersOnTop ||
       old.fillMarked != fillMarked ||
       old.changing != changing ||
       old.textScale != textScale ||
@@ -281,11 +311,12 @@ double longestWord(String name, double scale) {
 Rect roomRect(MapView view, Room room) => Rect.fromPoints(
     view.toCanvas(room.left, room.top), view.toCanvas(room.right, room.bottom));
 
-/// Paints what changes under the finger: the room being changed, and the place
-/// being measured.
+/// Paints what changes under the finger: the room or the router being moved,
+/// and the place being measured.
 class FloorOverlayPainter extends CustomPainter {
   final MapView view;
   final Room? room;
+  final RouterSpot? router;
 
   final Offset? measuringAt;
 
@@ -300,6 +331,7 @@ class FloorOverlayPainter extends CustomPainter {
   const FloorOverlayPainter({
     required this.view,
     this.room,
+    this.router,
     this.measuringAt,
     this.progress = 0,
     this.secondsLeft = 0,
@@ -326,6 +358,11 @@ class FloorOverlayPainter extends CustomPainter {
         canvas.drawCircle(dot, 11, Paint()..color = Colors.white);
         canvas.drawCircle(dot, 8, Paint()..color = mapBlue);
       }
+    }
+
+    final router = this.router;
+    if (router != null) {
+      RouterPin.at(view, router.x, router.y).paint(canvas, selected: true);
     }
 
     final at = measuringAt;
@@ -390,6 +427,7 @@ class FloorOverlayPainter extends CustomPainter {
   bool shouldRepaint(FloorOverlayPainter old) =>
       old.view != view ||
       old.room != room ||
+      old.router != router ||
       old.measuringAt != measuringAt ||
       old.progress != progress ||
       old.secondsLeft != secondsLeft ||

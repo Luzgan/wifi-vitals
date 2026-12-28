@@ -12,7 +12,7 @@ This document describes the code as it is. Change both together.
 
 | Part | File in `lib/features/heatmap` |
 |---|---|
-| Maps, floors, rooms, surveys, readings | `data/models/`, stored by `data/heatmap_database.dart` |
+| Maps, floors, rooms, surveys, readings, routers | `data/models/`, stored by `data/heatmap_database.dart` |
 | Walls and joined rooms | `data/services/floor_plan.dart` |
 | Measuring one place | `data/services/spot_reading.dart`, `providers/survey_controller.dart` |
 | Spreading the signal | `data/services/signal_surface.dart`, `data/services/signal_map.dart` |
@@ -23,15 +23,17 @@ This document describes the code as it is. Change both together.
 | Zoom and floors | `presentation/plan_screen.dart`, shared by the next two |
 | Changing the rooms | `presentation/rooms_screen.dart` |
 | Measuring, with the panel below the plan | `presentation/survey_screen.dart` |
+| Placing routers in a survey | `presentation/router_placing.dart`, `presentation/widgets/router_pin.dart` |
 
 ## 1. Maps and surveys
 
-A map has a name, floors and rooms. A survey belongs to one map and has nothing but its date and its readings. So a map can be measured again after the router moved, and the surveys compared.
+A map has a name, floors and rooms. A survey belongs to one map and has its date, its readings and the places of the routers. So a map can be measured again after the router moved, and the surveys compared.
 
 - A new map begins with adding rooms. One that is left without a room is not kept.
 - "New survey" on a map starts a survey. One that is left without a reading is not kept.
 - Every reading is stored right away. Going back before every room is measured asks first, because it ends the survey. It can still be continued later from its map.
 - Changing the rooms changes them for all surveys of the map. The readings stay where they were taken. Deleting a floor also deletes everything that was measured on it.
+- A new survey starts with the routers of the last one. Moving one changes only the survey that is open, so an older one still shows where it stood then.
 - Deleting a map deletes its surveys. Deleting a survey leaves the map.
 
 The small pictures show the floor closest to the ground floor that has something on it. In the picture of a survey, a room has the color of the average of its readings.
@@ -71,7 +73,11 @@ A tap in any other room measures there, and the panel follows. "Undo" takes back
 
 The result names the place with the weakest signal and the rooms that were skipped. A finished survey opens with it, and "Go on measuring" continues it.
 
-**Names on the plan:** a name that does not fit into its room, or would cover a reading, is left out until the plan is zoomed in.
+**Routers:** the button "Router" at the top of every survey opens placing them. The first survey of a map asks for the router before measuring, and that can be skipped. A tap places one, another tap or dragging the pin moves it, and there can be as many as needed on all floors. The tip of the pin is the exact spot. "Done" goes back to the floor and the room where the survey was. While measuring, a tap on a pin measures there like everywhere else.
+
+Routers only help to read the map. They change neither the colors nor what comes next.
+
+**Names on the plan:** a name that does not fit into its room, or would cover a reading or a router, is left out until the plan is zoomed in.
 
 ## 5. Spreading the signal
 
@@ -147,4 +153,4 @@ Positions came from counted steps, and walls and names were drawn by hand. These
 
 ## 9. Tests
 
-`test/heatmap/plan_and_signal_test.dart` covers the plan and the colors, `survey_guide_test.dart` what comes next, `survey_storage_test.dart` a real database including older versions, `free_places_test.dart` where another room fits, `survey_screen_test.dart` adds rooms and measures with fingers on the real screen, and `maps_test.dart` goes from the first map to a finished survey. Both store pictures of the screens. `test/extremes_test.dart` shows every screen of the app with too much of everything: 40 maps, 30 surveys, 9 floors, 30 rooms, 80 m, very long names, the smallest phone, text at 200% and a phone on its side.
+`test/heatmap/plan_and_signal_test.dart` covers the plan and the colors, `survey_guide_test.dart` what comes next, `survey_storage_test.dart` a real database including older versions, `free_places_test.dart` where another room fits, `survey_screen_test.dart` adds rooms and measures with fingers on the real screen, `router_test.dart` places routers, and `maps_test.dart` goes from the first map to a finished survey. All three store pictures of the screens. `test/extremes_test.dart` shows every screen of the app with too much of everything: 40 maps, 30 surveys, 9 floors, 30 rooms, 80 m, very long names, the smallest phone, text at 200% and a phone on its side.

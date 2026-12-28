@@ -11,7 +11,9 @@ import '../data/services/survey_guide.dart';
 import '../providers/heatmap_providers.dart';
 import '../providers/survey_controller.dart';
 import 'plan_screen.dart';
+import 'router_placing.dart';
 import 'widgets/floor_list.dart';
+import 'widgets/router_pin.dart';
 import 'widgets/survey_floor_data.dart';
 import 'widgets/survey_parts.dart';
 import 'widgets/survey_texts.dart';
@@ -28,11 +30,15 @@ class SurveyScreen extends ConsumerStatefulWidget {
   /// Whether to look at what was measured, instead of measuring right away.
   final bool viewing;
 
+  /// Whether to ask where the router is before measuring.
+  final bool asksForRouter;
+
   const SurveyScreen({
     super.key,
     required this.mapId,
     required this.sessionId,
     this.viewing = false,
+    this.asksForRouter = false,
   });
 
   @override
@@ -40,7 +46,7 @@ class SurveyScreen extends ConsumerStatefulWidget {
 }
 
 class _SurveyScreenState extends PlanScreenState<SurveyScreen>
-    with WidgetsBindingObserver {
+    with RouterPlacing, WidgetsBindingObserver {
   /// How close to a reading a finger has to be, in pixels.
   static const _touch = 26.0;
 
@@ -80,8 +86,18 @@ class _SurveyScreenState extends PlanScreenState<SurveyScreen>
   }
 
   @override
+  HeaderAction? headerAction(SurveyState survey) => isPlacing
+      ? null
+      : HeaderAction(
+          'Router',
+          icon: (size, color) => RouterIcon(size: size, color: color),
+          onTap: placeRouters,
+        );
+
+  @override
   void initState() {
     super.initState();
+    if (widget.asksForRouter) askForRouter();
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -121,9 +137,10 @@ class _SurveyScreenState extends PlanScreenState<SurveyScreen>
       return const MissingScreen('This survey does not exist');
     }
     return PopScope(
-      canPop: _viewing || _result(survey).isComplete,
+      canPop: !isPlacing && (_viewing || _result(survey).isComplete),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _askToLeave();
+        if (didPop) return;
+        isPlacing ? stopPlacing() : _askToLeave();
       },
       child: buildScreen(survey),
     );
@@ -143,7 +160,7 @@ class _SurveyScreenState extends PlanScreenState<SurveyScreen>
       context,
       title: result.spots == 0 ? 'Leave this survey?' : 'Finish this survey?',
       text: result.spots == 0
-          ? 'You haven\'t measured anything yet, so there is nothing to save.'
+          ? 'You haven\'t measured anything yet, so this survey won\'t be saved.'
           : 'You\'ve measured ${_howMuch(result)}. The survey is saved, and '
               'you can go on with it later.',
       options: [
@@ -180,6 +197,7 @@ class _SurveyScreenState extends PlanScreenState<SurveyScreen>
 
   @override
   PlanMarks marksOf(SurveyState survey, FloorData data) {
+    if (isPlacing) return routerMarks;
     final guide = _guide(survey);
     return PlanMarks(
       pointId: _pointId,
@@ -190,6 +208,10 @@ class _SurveyScreenState extends PlanScreenState<SurveyScreen>
 
   @override
   void onTap(Offset at, FloorData data) {
+    if (isPlacing) {
+      tapRouter(at, data);
+      return;
+    }
     // Without anything on the plan, nobody can say where they are.
     if (_viewing || data.bounds == null) return;
 
@@ -242,6 +264,7 @@ class _SurveyScreenState extends PlanScreenState<SurveyScreen>
 
   @override
   void onFloorChanged() {
+    if (isPlacing) return chooseRouter();
     _pointId = null;
     _hereId = null;
     _outside = false;
@@ -264,6 +287,7 @@ class _SurveyScreenState extends PlanScreenState<SurveyScreen>
 
   @override
   Widget buildPanel(SurveyState survey, FloorData data) {
+    if (isPlacing) return buildRouterPanel(survey, data);
     if (survey.measuring != null) return _buildMeasuring(survey);
     if (_finished) return _buildResult(survey);
 
