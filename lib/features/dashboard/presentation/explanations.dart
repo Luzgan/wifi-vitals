@@ -158,6 +158,10 @@ String _whySlow(int rssi) =>
       _ => 'Move closer to the router.',
     };
 
+/// 216.5 becomes 220, because half is only a rough guess.
+String _rounded(double speed) =>
+    '${speed < 100 ? speed.round() : (speed / 10).round() * 10}';
+
 List<ExplanationItem> receiveExplanation(double? speed, {required int rssi}) =>
     [
       _line('This is how fast your phone can get data from the router right '
@@ -167,10 +171,9 @@ List<ExplanationItem> receiveExplanation(double? speed, {required int rssi}) =>
       else ...[
         ExplanationGauge(speed, receiveScale),
         richLine([
-          plain('A bit more than half of it gets through, so '),
-          highlight('${speed.toStringAsFixed(0)} Mbps'),
-          plain(' give you about '),
-          highlight('${(speed * 0.6).toStringAsFixed(0)} Mbps'),
+          plain('WiFi needs a lot of that speed for itself, so a download gets '
+              'about half, around '),
+          highlight('${_rounded(speed / 2)} Mbps'),
           plain('. '),
           plain(switch (speed) {
             >= 300 => 'That\'s plenty for 4K videos and large downloads.',

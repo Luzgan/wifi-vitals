@@ -127,6 +127,13 @@ void main() {
     });
   });
 
+  test('a download gets about half of the speed', () {
+    String text(double speed) => _text(receiveExplanation(speed, rssi: -50));
+    expect(text(433), contains('about half, around 220 Mbps. That\'s plenty'));
+    expect(text(24), contains('around 12 Mbps. That\'s slow.'));
+    expect(text(11530), contains('around 5770 Mbps.'));
+  });
+
   test('a slow speed next to the router is no reason to move', () {
     for (final explanation in [receiveExplanation, sendExplanation]) {
       expect(_text(explanation(12, rssi: -45)),
