@@ -197,7 +197,7 @@ void main() {
       appName: 'WiFi Vitals',
       packageName: 'app',
       version: '1.1.0',
-      buildNumber: '4',
+      buildNumber: '5',
       buildSignature: '',
     );
     return loadFonts();
