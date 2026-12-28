@@ -34,7 +34,7 @@ NETWORK DETAILS
 
 PRIVACY
 - No account, no ads, no tracking
-- Your maps and surveys stay on your phone
+- Your maps and surveys are saved on your phone
 - To measure latency, the app pings a public Google server
 
 ## Category
