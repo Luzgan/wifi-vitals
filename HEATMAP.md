@@ -15,7 +15,7 @@ This document describes the code as it is. Change both together.
 | Maps, floors, rooms, surveys, readings | `data/models/`, stored by `data/heatmap_database.dart` |
 | Walls and joined rooms | `data/services/floor_plan.dart` |
 | Measuring one place | `data/services/spot_reading.dart`, `providers/survey_controller.dart` |
-| Spreading the signal | `data/services/signal_map.dart` |
+| Spreading the signal | `data/services/signal_surface.dart`, `data/services/signal_map.dart` |
 | What to do next | `data/services/survey_guide.dart` |
 | Where another room fits | `data/services/free_places.dart` |
 | Drawing it | `presentation/widgets/floor_painter.dart` |
@@ -38,7 +38,7 @@ The small pictures show the floor closest to the ground floor that has something
 
 ## 2. The plan
 
-A room is a box. Its walls fall on whole half meters. The sizes do not have to be exact, because every tap is seen relative to the walls.
+A room is a box. Its walls move in steps of half a meter. While the rooms are changed, the plan shows the size of every room and a grid with a line every half meter, the whole meters a bit darker. The sizes do not have to be exact, because every tap is seen relative to the walls.
 
 **Adding a room:** an empty floor has one big +, and after that there is a + at every free wall. The new room sits right at that wall, is as long as it and 3 m deep, or as deep as there is space. Then the user picks a name and drags the blue dots on its sides until the size fits. A wall of 7 m or more has several +, a wall that is partly taken has one for each free part of at least 1 m. The button "Add room" takes the first free place, beginning at the last room. A tap on a room opens it again to change, rename or delete it. The plan comes closer to a small room while it is open, so that its dots do not lie on top of each other.
 
@@ -75,30 +75,36 @@ The result names the place with the weakest signal and the rooms that were skipp
 
 ## 5. Spreading the signal
 
-The area is split into squares of 0.25 m. For every square and every reading:
+**The color** changes evenly from one reading to the next. With -42 dBm on one side of a room and -80 dBm 4 m away, it is about -61 in the middle:
+
+```
+at the good one   1 m   2 m   3 m   at the bad one
+-44               -53   -61   -69   -78
+```
+
+With more readings it is the same in all directions: one smooth surface through all readings of the floor, like a cloth over poles of different height. It is calculated from the distances to the readings:
+
+```
+signal = base + sum(slope of a reading × distance to it)
+```
+
+The base and the slopes, one for each reading, are the solution of a system of equations: the slopes add up to 0, and at every reading the surface has its value, except for a small part. That part (`_soft`, 0.5) lets the surface give way a little, so two different readings on the same spot are averaged instead of making a cliff. That is why the ends above are -44 and -78.
+
+The surface is never weaker or stronger than the readings. Red is -90 dBm, orange -60, green -30.
+
+Walls do not change the color. A real wall takes some signal away, but the app does not know how much. The readings on both sides show it.
+
+A floor with more than 120 readings, like in some old surveys, is made simpler first: readings close to each other are averaged.
+
+**The opacity** says how much is known. The area is split into squares of 0.25 m, and for each the closest reading counts:
 
 ```
 distance = straight way to the reading + 2 m for every wall in between
-weight   = (1 / distance - 1 / 5 m)²          0 from 5 m
-```
 
-**The color** is the average of all readings by weight:
-
-```
-signal = sum(weight × reading) / sum(weight)
-```
-
-Red is -90 dBm, orange -60, green -30.
-
-**The opacity** says how much is known. It depends only on the closest reading:
-
-```
 up to 1.5 m    full
-1.5 to 5 m     fading evenly
+1.5 to 5 m     fading, softly at both ends
 from 5 m       nothing
 ```
-
-Readings closer than 0.5 m count as 0.5 m, so a single reading does not make a sharp spot.
 
 **Walls** make a reading say less about the other side. The 2 meters are not physics. A thin wall blocks almost nothing and concrete a lot, and the app does not know which one it is. They only say: behind a wall we know less, so measure there. Doors are not drawn, so they are not considered.
 
@@ -122,8 +128,16 @@ Colors end at the outer walls. When something was measured outside of all rooms,
 | Fully known | 1.5 m | chosen |
 | A wall | 2 m | chosen, not physics |
 | A room is covered | 85% within 2.7 m | chosen, where the colors are still clear |
+| Giving way at a reading | 0.5 | chosen, about 1 to 2 dBm between a good and a bad reading |
 | Square | 0.25 m | chosen, fine enough to look smooth |
 | Red and green | -90, -30 dBm | usual range of WiFi signals |
+
+**Why this way of spreading:** before, every reading had a weight that fell with the square of its distance. That kept the color of a reading almost to the middle, and then it flipped within a meter. Both ways were compared in 72 simulated homes, where the true signal is known everywhere (three plans, walls that take 2 to 10 dB, readings off by about 3 dB):
+
+| | Weights, before | Surface |
+|---|---|---|
+| Off by, with 1, 2 and 3 readings per room | 5.9, 4.8, 4.4 dB | 6.1, 4.7, 4.1 dB |
+| Largest jump within half a meter | 15.5 dB | 2.8 dB |
 
 ## 8. Older surveys
 
@@ -133,4 +147,4 @@ Positions came from counted steps, and walls and names were drawn by hand. These
 
 ## 9. Tests
 
-`test/heatmap/plan_and_signal_test.dart` covers the calculation, `survey_guide_test.dart` what comes next, `survey_storage_test.dart` a real database including older versions, `free_places_test.dart` where another room fits, `survey_screen_test.dart` adds rooms and measures with fingers on the real screen, and `maps_test.dart` goes from the first map to a finished survey. Both store pictures of the screens. `test/extremes_test.dart` shows every screen of the app with too much of everything: 40 maps, 30 surveys, 9 floors, 30 rooms, 80 m, very long names, the smallest phone, text at 200% and a phone on its side.
+`test/heatmap/plan_and_signal_test.dart` covers the plan and the colors, `survey_guide_test.dart` what comes next, `survey_storage_test.dart` a real database including older versions, `free_places_test.dart` where another room fits, `survey_screen_test.dart` adds rooms and measures with fingers on the real screen, and `maps_test.dart` goes from the first map to a finished survey. Both store pictures of the screens. `test/extremes_test.dart` shows every screen of the app with too much of everything: 40 maps, 30 surveys, 9 floors, 30 rooms, 80 m, very long names, the smallest phone, text at 200% and a phone on its side.

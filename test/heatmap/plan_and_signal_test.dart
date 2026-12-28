@@ -139,8 +139,8 @@ void main() {
       final map = SignalSpread.compute([_at(0, 0, -60)]);
       expect(map.opacityAt(0.1, 0.1), 1);
       expect(map.opacityAt(1.3, 0.1), 1);
-      expect(map.opacityAt(3.1, 0.1), closeTo(0.54, 0.02));
-      expect(map.opacityAt(4.6, 0.1), closeTo(0.11, 0.02));
+      expect(map.opacityAt(3.1, 0.1), closeTo(0.55, 0.02));
+      expect(map.opacityAt(4.6, 0.1), closeTo(0.03, 0.02));
       expect(map.opacityAt(4, 4), 0);
       expect(map.signalAt(3.1, 0.1), closeTo(-60, 1e-9));
       expect(map.signalAt(4, 4), isNull);
@@ -157,28 +157,66 @@ void main() {
       expect(closed.opacityAt(6.1, 2.1), 0);
     });
 
-    test('next to a wall the reading of the own room decides', () {
+    test('changes evenly from one reading to the next', () {
+      final map = SignalSpread.compute([_at(0, 0, -42), _at(4, 0, -80)]);
+      expect(map.signalAt(0.1, 0.1), closeTo(-42, 4));
+      expect(map.signalAt(1.1, 0.1), closeTo(-52, 2));
+      expect(map.signalAt(2.1, 0.1), closeTo(-61, 2));
+      expect(map.signalAt(3.1, 0.1), closeTo(-71, 2));
+      expect(map.signalAt(3.9, 0.1), closeTo(-80, 4));
+      for (var x = 0.1; x < 3.5; x += 0.25) {
+        final step = map.signalAt(x, 0.1)! - map.signalAt(x + 0.25, 0.1)!;
+        expect(step, inInclusiveRange(1, 3.5));
+      }
+    });
+
+    test('the colors do not jump at a wall', () {
       final walls = wallsOf([_room('A', 0, 0, 3, 4), _room('B', 3, 0, 3, 4)]);
-      final points = [_at(1.5, 2, -40), _at(4.5, 2, -80)];
-      final map = SignalSpread.compute(points, walls: walls);
-      expect(map.signalAt(2.9, 2.1), greaterThan(-50));
-      expect(map.signalAt(3.1, 2.1), lessThan(-70));
-      // Without the wall both sides would be close to the middle.
-      final open = SignalSpread.compute(points);
-      expect(open.signalAt(2.9, 2.1), closeTo(-59, 4));
+      final map = SignalSpread.compute(
+          [_at(1.5, 2, -40), _at(4.5, 2, -80)],
+          walls: walls);
+      expect(map.signalAt(2.9, 2.1)! - map.signalAt(3.1, 2.1)!, lessThan(5));
+      expect(map.signalAt(2.9, 2.1), closeTo(-60, 4));
     });
 
-    test('a place between two readings gets a value between them', () {
-      final map = SignalSpread.compute([_at(0, 0, -40), _at(3, 0, -80)]);
-      expect(map.signalAt(0.1, 0.1), inInclusiveRange(-45, -40));
-      expect(map.signalAt(1.4, 0.1), inInclusiveRange(-65, -52));
-      expect(map.signalAt(2.9, 0.1), inInclusiveRange(-80, -75));
+    test('stays close to every reading and between all of them', () {
+      final points = [
+        _at(1.2, 3, -40),
+        _at(3.8, 1, -52),
+        _at(3.7, 5.5, -55),
+        _at(6, 5.3, -66),
+        _at(8.2, 6, -78),
+        _at(7, 3.2, -74),
+        _at(6.2, 1.2, -62),
+        _at(8.2, 1, -71),
+      ];
+      final map = SignalSpread.compute(points);
+      for (final p in points) {
+        expect(map.signalAt(p.x, p.y), closeTo(p.rssi, 3));
+      }
+      for (final signal in map.signal.where((s) => !s.isNaN)) {
+        expect(signal, inInclusiveRange(-78, -40));
+      }
     });
 
-    test('a strong reading out of reach changes nothing', () {
-      final weak = SignalSpread.compute([_at(0, 0, -80), _at(12, 0, -80)]);
-      final strong = SignalSpread.compute([_at(0, 0, -80), _at(12, 0, -30)]);
-      expect(strong.signalAt(2.1, 0.1), weak.signalAt(2.1, 0.1));
+    test('two readings on the same spot are averaged', () {
+      final map = SignalSpread.compute(
+          [_at(1, 2, -50), _at(1, 2, -60), _at(5, 2, -70)]);
+      expect(map.signalAt(1.1, 2.1), closeTo(-55, 1.5));
+      final same = SignalSpread.compute([_at(1, 2, -50), _at(1, 2, -60)]);
+      expect(same.signalAt(1.1, 2.1), closeTo(-55, 0.1));
+    });
+
+    test('an old survey with very many readings', () {
+      final points = [
+        for (var i = 0; i < 3000; i++)
+          _at((i % 60) * 0.7, (i ~/ 60) * 0.7, -40 - (i % 60) ~/ 2),
+      ];
+      final time = Stopwatch()..start();
+      final map = SignalSpread.compute(points);
+      expect(time.elapsedMilliseconds, lessThan(3000));
+      expect(map.signalAt(7, 7), closeTo(-45, 3));
+      expect(map.signalAt(35, 20), closeTo(-65, 3));
     });
 
     test('a huge plan gets larger squares, not more of them', () {

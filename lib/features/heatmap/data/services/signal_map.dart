@@ -3,16 +3,15 @@ import 'dart:typed_data';
 
 import '../models/heatmap_point.dart';
 import 'floor_plan.dart';
+import 'signal_surface.dart';
 
 /// Spreads the readings of one floor over the area around them.
 ///
 /// The area is split into squares of 0.25 m. For every square:
 ///
-///   distance = way to a reading + 2 m for every wall in between
-///   weight   = (1 / distance - 1 / 5 m) ^ 2
-///   signal   = average of the readings, by weight
-///   opacity  = full up to 1.5 m from the closest reading, then fading,
-///              nothing from 5 m
+///   signal   = the smooth surface through all readings, see [SignalSurface]
+///   distance = way to the closest reading + 2 m for every wall in between
+///   opacity  = full up to 1.5 m, then fading, nothing from 5 m
 ///
 /// So the color shows the estimated signal, and the opacity shows how much is
 /// known about the place.
@@ -28,9 +27,6 @@ class SignalSpread {
 
   /// A wall makes a reading say as little as this many meters more.
   static const metersPerWall = 2.0;
-
-  /// Closer than this, all readings count the same, in meters.
-  static const _nearest = 0.5;
 
   /// Larger areas get larger squares instead of more of them.
   static const _maxSquaresPerSide = 400;
@@ -61,8 +57,6 @@ class SignalSpread {
     final columns = ((right - left) / size).ceil();
     final rows = ((top - bottom) / size).ceil();
 
-    final weights = Float64List(columns * rows);
-    final signal = Float64List(columns * rows);
     final closest = Float64List(columns * rows)
       ..fillRange(0, columns * rows, double.infinity);
 
@@ -83,15 +77,17 @@ class SignalSpread {
 
           final i = r * columns + c;
           closest[i] = math.min(closest[i], distance);
-          final weight = _weight(distance);
-          weights[i] += weight;
-          signal[i] += weight * p.rssi;
         }
       }
     }
 
+    final surface = SignalSurface.through(points);
+    final signal = Float64List(columns * rows);
     for (var i = 0; i < signal.length; i++) {
-      signal[i] = weights[i] > 0 ? signal[i] / weights[i] : double.nan;
+      signal[i] = closest[i] < reach
+          ? surface.at(left + (i % columns + 0.5) * size,
+              bottom + (i ~/ columns + 0.5) * size)
+          : double.nan;
     }
     return SignalMap(
       left: left,
@@ -104,14 +100,12 @@ class SignalSpread {
     );
   }
 
-  static double _weight(double distance) {
-    final closeness = 1 / math.max(distance, _nearest) - 1 / reach;
-    return closeness * closeness;
+  /// Opacity from 0 to 1 at [distance] meters from the closest reading. It
+  /// begins and ends softly, so that no circles can be seen.
+  static double opacityAt(double distance) {
+    final t = ((reach - distance) / (reach - sure)).clamp(0.0, 1.0);
+    return t * t * (3 - 2 * t);
   }
-
-  /// Opacity from 0 to 1 at [distance] meters from the closest reading.
-  static double opacityAt(double distance) =>
-      ((reach - distance) / (reach - sure)).clamp(0.0, 1.0);
 }
 
 /// The estimated signal and its opacity for every square, row by row from the

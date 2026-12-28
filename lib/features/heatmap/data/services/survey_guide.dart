@@ -112,8 +112,7 @@ int readingsIn(List<Room> room, List<HeatmapPoint> points) => points
 
 /// Whether hardly any of [room] is still pale on the map.
 bool isCovered(List<Room> room, SignalMap signal) {
-  // Up to 2.7 m from a reading.
-  const strong = 0.65;
+  final strong = SignalSpread.opacityAt(2.7);
   const enough = 0.85;
   var squares = 0;
   var known = 0;
