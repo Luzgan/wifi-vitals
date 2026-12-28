@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../../../core/utils/metric_scales.dart';
 import 'explanation_sheet.dart';
 import 'mini_bar_chart.dart';
 
@@ -29,7 +30,7 @@ class LiveMetricCard extends StatelessWidget {
     showExplanationSheet(
       context: context,
       title: label,
-      subtitle: value == null ? 'No value yet' : '$value $unit',
+      subtitle: value == null ? 'No value right now' : withUnit(value!, unit),
       subtitleColor: color,
       items: items,
     );
@@ -41,7 +42,7 @@ class LiveMetricCard extends StatelessWidget {
     final low = lowest.toStringAsFixed(0);
     final high = highest.toStringAsFixed(0);
     if (low == high) return ' ';
-    return unit.startsWith('/') ? '$low to $high' : '$low to $high $unit';
+    return unit.startsWith('/') ? '$low to $high' : '$low to ${withUnit(high, unit)}';
   }
 
   @override

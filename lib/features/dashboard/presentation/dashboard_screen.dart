@@ -4,10 +4,11 @@ import '../../../core/platform/platform_capabilities.dart';
 import '../../../data/models/wifi_info.dart';
 import '../../../data/models/ping_result.dart';
 import '../../../data/services/wifi_info_service.dart';
+import '../../../core/utils/metric_scales.dart';
 import '../../../core/utils/signal_utils.dart';
 import '../providers/dashboard_providers.dart';
 import '../providers/metric_history.dart';
-
+import 'explanations.dart';
 import 'widgets/connection_notices.dart';
 import 'widgets/signal_hero.dart';
 import 'widgets/live_metric_card.dart';
@@ -50,6 +51,9 @@ class _ConnectedDashboard extends StatelessWidget {
     required this.history,
   });
 
+  /// iPhones give -100 dBm when they don't know the signal.
+  bool get _signalKnown => !wifi.rssiEstimated || wifi.rssi > -100;
+
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
@@ -74,9 +78,7 @@ class _ConnectedDashboard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: ConnectionNotices(wifi: wifi),
           ),
-          // Signal hero — hide when signal data is unavailable
-          // (iOS with signalStrength=0 returns rssi=-100 estimated)
-          if (!(wifi.rssiEstimated && wifi.rssi <= -100))
+          if (_signalKnown)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: SignalHero(
@@ -99,11 +101,10 @@ class _ConnectedDashboard extends StatelessWidget {
                     label: 'Latency',
                     value: ping.averageLatency?.toStringAsFixed(0),
                     unit: 'ms',
-                    color: _latencyColor(ping.averageLatency),
-                    colorForValue: _latencyColor,
+                    color: latencyScale.colorOf(ping.averageLatency),
+                    colorForValue: latencyScale.colorOf,
                     history: history.latency,
-                    buildExplanation: () =>
-                        _latencyExplanation(ping.averageLatency),
+                    buildExplanation: () => latencyExplanation(ping),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -148,10 +149,10 @@ class _ConnectedDashboard extends StatelessWidget {
                     label: 'Jitter',
                     value: ping.jitter?.toStringAsFixed(1),
                     unit: 'ms',
-                    color: _jitterColor(ping.jitter),
-                    colorForValue: _jitterColor,
+                    color: jitterScale.colorOf(ping.jitter),
+                    colorForValue: jitterScale.colorOf,
                     history: history.jitter,
-                    buildExplanation: () => _jitterExplanation(ping.jitter),
+                    buildExplanation: () => jitterExplanation(ping),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -160,10 +161,11 @@ class _ConnectedDashboard extends StatelessWidget {
                     label: 'Packet loss',
                     value: packetLoss?.toStringAsFixed(0),
                     unit: '%',
-                    color: _packetLossColor(packetLoss),
-                    colorForValue: _packetLossColor,
+                    color: packetLossScale.colorOf(packetLoss),
+                    colorForValue: packetLossScale.colorOf,
                     history: history.packetLoss,
-                    buildExplanation: () => _packetLossExplanation(packetLoss),
+                    buildExplanation: () =>
+                        packetLossExplanation(packetLoss, ping),
                   ),
                 ),
               ],
@@ -183,10 +185,10 @@ class _ConnectedDashboard extends StatelessWidget {
       label: 'Receive',
       value: rx?.toStringAsFixed(0),
       unit: 'Mbps',
-      color: _linkSpeedColor(rx),
-      colorForValue: _linkSpeedColor,
+      color: receiveScale.colorOf(rx),
+      colorForValue: receiveScale.colorOf,
       history: history.rxSpeed,
-      buildExplanation: () => _rxExplanation(rx),
+      buildExplanation: () => receiveExplanation(rx, rssi: wifi.rssi),
     );
   }
 
@@ -196,10 +198,10 @@ class _ConnectedDashboard extends StatelessWidget {
       label: 'Send',
       value: tx?.toStringAsFixed(0),
       unit: 'Mbps',
-      color: _linkSpeedColor(tx),
-      colorForValue: _linkSpeedColor,
+      color: sendScale.colorOf(tx),
+      colorForValue: sendScale.colorOf,
       history: history.txSpeed,
-      buildExplanation: () => _txExplanation(tx),
+      buildExplanation: () => sendExplanation(tx, rssi: wifi.rssi),
     );
   }
 
@@ -212,12 +214,12 @@ class _ConnectedDashboard extends StatelessWidget {
       label: 'Stability',
       value: score.toStringAsFixed(0),
       unit: '/100',
-      color: _stabilityColor(score),
-      colorForValue: _stabilityColor,
+      color: stabilityScale.colorOf(score),
+      colorForValue: stabilityScale.colorOf,
       history: history.stability,
-      buildExplanation: () => _stabilityExplanation(
+      buildExplanation: () => stabilityExplanation(
         score,
-        rssi: wifi.rssi,
+        rssi: _signalKnown ? wifi.rssi : null,
         latency: ping.averageLatency,
       ),
     );
@@ -418,299 +420,6 @@ class _DisconnectedView extends StatelessWidget {
   }
 }
 
-// ── Color functions ──
-
-const _noValueColor = Color(0xFFBDBDBD);
-
-Color _latencyColor(double? latency) {
-  if (latency == null) return _noValueColor;
-  if (latency < 20) return const Color(0xFF00C853);
-  if (latency < 50) return const Color(0xFF64DD17);
-  if (latency < 100) return const Color(0xFFFF9100);
-  return const Color(0xFFFF5252);
-}
-
-Color _jitterColor(double? jitter) {
-  if (jitter == null) return _noValueColor;
-  if (jitter < 5) return const Color(0xFF00C853);
-  if (jitter < 15) return const Color(0xFF64DD17);
-  if (jitter < 30) return const Color(0xFFFF9100);
-  return const Color(0xFFFF5252);
-}
-
-Color _linkSpeedColor(double? speed) {
-  if (speed == null) return _noValueColor;
-  if (speed >= 300) return const Color(0xFF00C853);
-  if (speed >= 100) return const Color(0xFF64DD17);
-  if (speed >= 50) return const Color(0xFFFF9100);
-  return const Color(0xFFFF5252);
-}
-
-Color _packetLossColor(double? loss) {
-  if (loss == null) return _noValueColor;
-  if (loss <= 0) return const Color(0xFF00C853);
-  if (loss < 2) return const Color(0xFF64DD17);
-  if (loss < 5) return const Color(0xFFFF9100);
-  return const Color(0xFFFF5252);
-}
-
-Color _stabilityColor(double? score) {
-  if (score == null) return _noValueColor;
-  if (score >= 80) return const Color(0xFF00C853);
-  if (score >= 60) return const Color(0xFF64DD17);
-  if (score >= 40) return const Color(0xFFFF9100);
-  return const Color(0xFFFF5252);
-}
-
-// ── Explanation functions ──
-
-/// A sentence that begins with the measured value: "At 23 ms, ...".
-ExplanationText _at(String value, String rest) =>
-    richLine([plain('At '), highlight(value), plain(', $rest')]);
-
-ExplanationText _line(String text) => richLine([plain(text)]);
-
-List<ExplanationItem> _latencyExplanation(double? latency) {
-  final items = <ExplanationItem>[
-    _line('Latency is the time a message takes to a server and back. '
-        'Lower is better.'),
-  ];
-  if (latency != null) {
-    items.add(ExplanationGauge(
-      value: latency,
-      min: 0,
-      max: 200,
-      unit: 'ms',
-      zones: const [
-        GaugeZone(start: 0, end: 20, color: Color(0xFF00C853), label: 'Excellent'),
-        GaugeZone(start: 20, end: 50, color: Color(0xFF64DD17), label: 'Good'),
-        GaugeZone(start: 50, end: 100, color: Color(0xFFFF9100), label: 'Fair'),
-        GaugeZone(start: 100, end: 200, color: Color(0xFFFF5252), label: 'Poor'),
-      ],
-    ));
-    items.add(_at(
-      '${latency.toStringAsFixed(0)} ms',
-      switch (latency) {
-        < 20 => 'games and video calls react right away.',
-        < 50 => 'video calls and games run smoothly.',
-        < 100 => 'browsing and streaming are fine. In video calls you may '
-            'notice a short delay.',
-        _ => 'you\'ll notice delays in calls and while pages load. Move '
-            'closer to the router and see if it gets better.',
-      },
-    ));
-  }
-  return items;
-}
-
-List<ExplanationItem> _jitterExplanation(double? jitter) {
-  final items = <ExplanationItem>[
-    _line('Jitter shows how much the latency jumps up and down. Lower is '
-        'better.'),
-  ];
-  if (jitter != null) {
-    items.add(ExplanationGauge(
-      value: jitter,
-      min: 0,
-      max: 60,
-      unit: 'ms',
-      zones: const [
-        GaugeZone(start: 0, end: 5, color: Color(0xFF00C853), label: 'Excellent'),
-        GaugeZone(start: 5, end: 15, color: Color(0xFF64DD17), label: 'Good'),
-        GaugeZone(start: 15, end: 30, color: Color(0xFFFF9100), label: 'Fair'),
-        GaugeZone(start: 30, end: 60, color: Color(0xFFFF5252), label: 'Poor'),
-      ],
-    ));
-    items.add(_at(
-      '${jitter.toStringAsFixed(1)} ms',
-      switch (jitter) {
-        < 5 => 'the sound in calls stays clear.',
-        < 15 => 'you may hear a short stutter in a call now and then.',
-        < 30 => 'the sound in video calls can get choppy.',
-        _ => 'calls get choppy and videos pause to load. Often the reason is '
-            'other WiFi networks nearby, or many devices on yours.',
-      },
-    ));
-  }
-  return items;
-}
-
-List<ExplanationItem> _rxExplanation(double? rx) {
-  final items = <ExplanationItem>[
-    _line('This is the top speed at which your phone can receive data from '
-        'the router right now.'),
-  ];
-  if (rx != null && rx > 0) {
-    items.add(ExplanationGauge(
-      value: rx,
-      min: 0,
-      max: 600,
-      unit: 'Mbps',
-      zones: const [
-        GaugeZone(start: 0, end: 50, color: Color(0xFFFF5252), label: 'Poor'),
-        GaugeZone(start: 50, end: 100, color: Color(0xFFFF9100), label: 'Fair'),
-        GaugeZone(start: 100, end: 300, color: Color(0xFF64DD17), label: 'Good'),
-        GaugeZone(start: 300, end: 600, color: Color(0xFF00C853), label: 'Excellent'),
-      ],
-    ));
-    items.add(richLine([
-      plain('Usually 50 to 70% of it arrives. With '),
-      highlight('${rx.toStringAsFixed(0)} Mbps'),
-      plain(' that\'s about '),
-      highlight('${(rx * 0.6).toStringAsFixed(0)} Mbps'),
-      plain('. '),
-      plain(switch (rx) {
-        >= 300 => 'That\'s plenty for 4K videos and large downloads.',
-        >= 100 => 'That\'s enough for HD videos and most downloads.',
-        >= 50 => 'Videos play, but 4K and large downloads can be slow.',
-        _ => 'That\'s slow. Move closer to the router or switch to 5 GHz.',
-      }),
-    ]));
-  }
-  return items;
-}
-
-List<ExplanationItem> _txExplanation(double? tx) {
-  final items = <ExplanationItem>[
-    _line('This is the top speed at which your phone can send data to the '
-        'router right now. It\'s often lower than receiving, because a phone '
-        'sends with less power.'),
-  ];
-  if (tx != null && tx > 0) {
-    items.add(ExplanationGauge(
-      value: tx,
-      min: 0,
-      max: 400,
-      unit: 'Mbps',
-      zones: const [
-        GaugeZone(start: 0, end: 25, color: Color(0xFFFF5252), label: 'Poor'),
-        GaugeZone(start: 25, end: 50, color: Color(0xFFFF9100), label: 'Fair'),
-        GaugeZone(start: 50, end: 100, color: Color(0xFF64DD17), label: 'Good'),
-        GaugeZone(start: 100, end: 400, color: Color(0xFF00C853), label: 'Excellent'),
-      ],
-    ));
-    items.add(_at(
-      '${tx.toStringAsFixed(0)} Mbps',
-      switch (tx) {
-        >= 100 => 'photos and backups upload quickly.',
-        >= 50 => 'video calls and most uploads run fine.',
-        _ => 'uploads are slow and others may see you blurry in video calls.',
-      },
-    ));
-  }
-  return items;
-}
-
-List<ExplanationItem> _packetLossExplanation(double? packetLoss) {
-  final items = <ExplanationItem>[
-    _line('The app keeps sending tiny test messages. This is how many of the '
-        'last 100 got no answer. You notice even a few percent.'),
-  ];
-  if (packetLoss == null) {
-    items.add(_line('You\'ll see a value after 25 of them, in about half a minute.'));
-    return items;
-  }
-  items.add(ExplanationGauge(
-    value: packetLoss,
-    min: 0,
-    max: 10,
-    unit: '%',
-    zones: const [
-      GaugeZone(start: 0, end: 0.5, color: Color(0xFF00C853), label: 'Excellent'),
-      GaugeZone(start: 0.5, end: 2, color: Color(0xFF64DD17), label: 'Good'),
-      GaugeZone(start: 2, end: 5, color: Color(0xFFFF9100), label: 'Fair'),
-      GaugeZone(start: 5, end: 10, color: Color(0xFFFF5252), label: 'Poor'),
-    ],
-  ));
-  items.add(packetLoss <= 0
-      ? _line('Every one of them got an answer.')
-      : _at(
-          '${packetLoss.toStringAsFixed(0)}%',
-          switch (packetLoss) {
-            < 2 => 'you\'ll hardly notice it.',
-            < 5 => 'video calls and games can stutter.',
-            _ => 'calls stutter and downloads can fail. Move closer to the '
-                'router or restart it.',
-          },
-        ));
-  return items;
-}
-
-List<ExplanationItem> _stabilityExplanation(double? score,
-    {int? rssi, double? latency}) {
-  final items = <ExplanationItem>[
-    _line('Stability shows how steady your signal and your latency are. When '
-        'they keep jumping, calls drop and videos pause to load.'),
-  ];
-  if (score != null) {
-    items.add(ExplanationGauge(
-      value: score,
-      min: 0,
-      max: 100,
-      unit: '/100',
-      zones: const [
-        GaugeZone(start: 0, end: 40, color: Color(0xFFFF5252), label: 'Poor'),
-        GaugeZone(start: 40, end: 60, color: Color(0xFFFF9100), label: 'Fair'),
-        GaugeZone(start: 60, end: 80, color: Color(0xFF64DD17), label: 'Good'),
-        GaugeZone(start: 80, end: 100, color: Color(0xFF00C853), label: 'Excellent'),
-      ],
-    ));
-    items.add(_at(
-      '${score.toStringAsFixed(0)}/100',
-      switch (score) {
-        >= 80 => 'your connection is steady.',
-        >= 60 => 'your connection is mostly steady, with a jump now and then.',
-        >= 40 => 'your signal or your latency keeps jumping. A place with '
-            'fewer walls to the router may help.',
-        _ => 'your connection keeps changing. That happens while you walk '
-            'around, near a running microwave, or with many devices on the '
-            'WiFi.',
-      },
-    ));
-    // A steady connection can still be a bad one.
-    final isWeakSignal = rssi != null && rssi < -70;
-    final isHighLatency = latency != null && latency > 50;
-    if (score >= 60 && (isWeakSignal || isHighLatency)) {
-      items.add(richLine([
-        plain('Your '),
-        if (isWeakSignal) ...[
-          plain('signal is weak ('),
-          highlight('$rssi dBm'),
-          plain(')'),
-        ],
-        if (isWeakSignal && isHighLatency) plain(' and your '),
-        if (isHighLatency) ...[
-          plain('latency is high ('),
-          highlight('${latency.toStringAsFixed(0)} ms'),
-          plain(')'),
-        ],
-        plain('. It hardly changes, so the score is still high.'),
-      ]));
-    }
-  }
-  return items;
-}
-
-List<ExplanationItem> _bandExplanation(int? frequency) =>
-    switch (frequency == null ? null : frequencyToBand(frequency)) {
-      '2.4 GHz' => [
-          _line('2.4 GHz reaches far and gets through walls best. It\'s also '
-              'the slowest, and your neighbors\' networks often crowd it.'),
-          _line('Good for rooms far from the router.'),
-        ],
-      '5 GHz' => [
-          _line('5 GHz is faster than 2.4 GHz and less crowded, but walls '
-              'weaken it more.'),
-          _line('Good for videos and games near the router.'),
-        ],
-      '6 GHz' => [
-          _line('6 GHz is the newest and fastest, and hardly any other '
-              'network uses it. It has the shortest reach.'),
-          _line('Good in the same room as the router.'),
-        ],
-      _ => [_line('Your phone doesn\'t say which band the WiFi uses.')],
-    };
-
 // ── Network badge ──
 
 class _NetworkBadge extends StatelessWidget {
@@ -731,7 +440,7 @@ class _NetworkBadge extends StatelessWidget {
       title: 'Frequency band',
       subtitle: band,
       subtitleColor: const Color(0xFF0099FF),
-      items: _bandExplanation(frequency),
+      items: bandExplanation(frequency),
     );
   }
 

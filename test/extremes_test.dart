@@ -322,6 +322,19 @@ void main() {
       await t.ensureVisible(find.text('LATENCY'));
       await tap(t, find.text('LATENCY'));
     });
+    check('explanation of the signal', tab(const DashboardScreen()),
+        then: (t) async {
+      await t.ensureVisible(find.text('What does this mean?'));
+      await tap(t, find.text('What does this mean?'));
+    });
+    check('explanation of the stability', tab(const DashboardScreen()),
+        then: (t) async {
+      for (var i = 0; i < 4; i++) {
+        await t.pump(const Duration(seconds: 3));
+      }
+      await t.ensureVisible(find.text('STABILITY'));
+      await tap(t, find.text('STABILITY'));
+    });
     check('diagnostics', tab(const DiagnosticsScreen()));
     check('diagnostics further down', tab(const DiagnosticsScreen()),
         then: (t) => t.drag(find.byType(ListView), const Offset(0, -2000)));

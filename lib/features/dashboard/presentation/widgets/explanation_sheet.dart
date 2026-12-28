@@ -1,4 +1,6 @@
+import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
+import '../../../../core/utils/metric_scales.dart';
 
 // ── Content model ──
 
@@ -11,32 +13,8 @@ class ExplanationText extends ExplanationItem {
 
 class ExplanationGauge extends ExplanationItem {
   final double value;
-  final double min;
-  final double max;
-  final String unit;
-  final List<GaugeZone> zones;
-
-  ExplanationGauge({
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.unit,
-    required this.zones,
-  });
-}
-
-class GaugeZone {
-  final double start;
-  final double end;
-  final Color color;
-  final String label;
-
-  const GaugeZone({
-    required this.start,
-    required this.end,
-    required this.color,
-    required this.label,
-  });
+  final MetricScale scale;
+  ExplanationGauge(this.value, this.scale);
 }
 
 // ── Helpers for building rich text ──
@@ -137,45 +115,58 @@ class _GaugeWidget extends StatelessWidget {
   final ExplanationGauge gauge;
   const _GaugeWidget({required this.gauge});
 
+  /// One size for all labels: as large as the longest one allows.
+  double _labelScale(TextStyle style, double width, double wanted) {
+    var scale = wanted;
+    for (final zone in gauge.scale.zones) {
+      final label = TextPainter(
+        text: TextSpan(text: zone.label, style: style),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      scale = math.min(scale, width / label.width);
+      label.dispose();
+    }
+    return scale;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style;
+    final labelStyle = style.copyWith(
+      fontSize: 9,
+      fontWeight: FontWeight.w600,
+      color: const Color(0xFF1A1A2E).withValues(alpha: 0.4),
+    );
+    final zones = gauge.scale.zones;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Zone labels above track
-          SizedBox(
-            height: MediaQuery.textScalerOf(context).scale(9) * 1.55,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final totalWidth = constraints.maxWidth;
-                final span = gauge.max - gauge.min;
-                if (span <= 0) return const SizedBox.shrink();
-
-                return Stack(
-                  children: [
-                    for (final zone in gauge.zones)
-                      Positioned(
-                        left: ((zone.start - gauge.min) / span) * totalWidth,
-                        width: ((zone.end - zone.start) / span) * totalWidth,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            zone.label,
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF1A1A2E)
-                                  .withValues(alpha: 0.4),
-                            ),
-                          ),
-                        ),
+          LayoutBuilder(
+            builder: (context, space) {
+              final scale = _labelScale(
+                labelStyle,
+                space.maxWidth / zones.length - 6,
+                MediaQuery.textScalerOf(context).scale(9) / 9,
+              );
+              return Row(
+                children: [
+                  for (final zone in zones)
+                    Expanded(
+                      child: Text(
+                        zone.label,
+                        maxLines: 1,
+                        softWrap: false,
+                        textAlign: TextAlign.center,
+                        textScaler: TextScaler.linear(scale),
+                        style: labelStyle,
                       ),
-                  ],
-                );
-              },
-            ),
+                    ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 2),
           // Gauge track + marker
@@ -183,7 +174,7 @@ class _GaugeWidget extends StatelessWidget {
             height: 28,
             child: CustomPaint(
               size: const Size(double.infinity, 28),
-              painter: _GaugePainter(gauge: gauge),
+              painter: _GaugePainter(gauge: gauge, style: style),
             ),
           ),
         ],
@@ -194,7 +185,8 @@ class _GaugeWidget extends StatelessWidget {
 
 class _GaugePainter extends CustomPainter {
   final ExplanationGauge gauge;
-  _GaugePainter({required this.gauge});
+  final TextStyle style;
+  _GaugePainter({required this.gauge, required this.style});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -209,16 +201,13 @@ class _GaugePainter extends CustomPainter {
     canvas.save();
     canvas.clipRRect(trackRect);
 
-    final span = gauge.max - gauge.min;
-    if (span > 0) {
-      for (final zone in gauge.zones) {
-        final x1 = ((zone.start - gauge.min) / span) * size.width;
-        final x2 = ((zone.end - gauge.min) / span) * size.width;
-        canvas.drawRect(
-          Rect.fromLTWH(x1, trackY, x2 - x1, trackHeight),
-          Paint()..color = zone.color.withValues(alpha: 0.5),
-        );
-      }
+    final zones = gauge.scale.zones;
+    final zoneWidth = size.width / zones.length;
+    for (final (i, zone) in zones.indexed) {
+      canvas.drawRect(
+        Rect.fromLTWH(i * zoneWidth, trackY, zoneWidth, trackHeight),
+        Paint()..color = zone.color.withValues(alpha: 0.5),
+      );
     }
     canvas.restore();
 
@@ -232,47 +221,36 @@ class _GaugePainter extends CustomPainter {
     );
 
     // Marker
-    if (span > 0) {
-      final normalized = ((gauge.value - gauge.min) / span).clamp(0.0, 1.0);
-      final markerX = normalized * size.width;
-      final markerTop = trackY + trackHeight + 2;
+    final markerX = gauge.scale.positionOf(gauge.value) * size.width;
+    final markerTop = trackY + trackHeight + 2;
+    final markerColor = gauge.scale.colorOf(gauge.value);
 
-      // Triangle pointing up
-      final path = Path()
-        ..moveTo(markerX, markerTop)
-        ..lineTo(markerX - 4, markerTop + 6)
-        ..lineTo(markerX + 4, markerTop + 6)
-        ..close();
+    // Triangle pointing up
+    final path = Path()
+      ..moveTo(markerX, markerTop)
+      ..lineTo(markerX - 4, markerTop + 6)
+      ..lineTo(markerX + 4, markerTop + 6)
+      ..close();
+    canvas.drawPath(path, Paint()..color = markerColor);
 
-      // Find zone color for current value
-      var markerColor = const Color(0xFF0099FF);
-      for (final zone in gauge.zones) {
-        if (gauge.value >= zone.start && gauge.value <= zone.end) {
-          markerColor = zone.color;
-          break;
-        }
-      }
-
-      canvas.drawPath(path, Paint()..color = markerColor);
-
-      // Value label
-      final label = '${gauge.value.toStringAsFixed(gauge.value == gauge.value.roundToDouble() ? 0 : 1)} ${gauge.unit}';
-      final tp = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-            color: markerColor,
-          ),
+    // Value label
+    final value = gauge.value;
+    final digits = value == value.roundToDouble() ? 0 : 1;
+    final tp = TextPainter(
+      text: TextSpan(
+        text: withUnit(value.toStringAsFixed(digits), gauge.scale.unit),
+        style: style.copyWith(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: markerColor,
         ),
-        textDirection: TextDirection.ltr,
-      )..layout();
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
 
-      // Clamp label so it doesn't overflow the track edges
-      final labelX = (markerX - tp.width / 2).clamp(0.0, size.width - tp.width);
-      tp.paint(canvas, Offset(labelX, markerTop + 7));
-    }
+    // Clamp label so it doesn't overflow the track edges
+    final labelX = (markerX - tp.width / 2).clamp(0.0, size.width - tp.width);
+    tp.paint(canvas, Offset(labelX, markerTop + 7));
   }
 
   @override
