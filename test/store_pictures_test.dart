@@ -24,7 +24,13 @@ import 'heatmap/survey_fakes.dart';
 import 'pictures.dart';
 
 /// The pictures for the store pages, with a made-up home and network.
-/// They end up in build/screens as store_*.png.
+/// They end up in build/screens, like store_phone_map.png.
+
+const _devices = [
+  ('phone', Size(1080, 2340), 3.0),
+  ('tablet7', Size(1200, 2048), 2.0),
+  ('tablet10', Size(1920, 1200), 1.5),
+];
 
 class _Wifi extends WifiInfoService {
   int _reading = 0;
@@ -137,15 +143,16 @@ void main() {
     }
   }
 
-  /// Run the steps with the shadows that a phone shows.
-  void picture(String name, Widget screen,
-      [Future<void> Function(WidgetTester tester)? steps]) {
-    testWidgets(name, (tester) async {
+  void pictureOn((String, Size, double) device, String name, Widget screen,
+      Future<void> Function(WidgetTester tester)? steps) {
+    final (deviceName, pixels, pixelRatio) = device;
+    testWidgets('$name on $deviceName', (tester) async {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('flutter.baseflow.com/permissions/methods'),
         (call) async => <int, int>{},
       );
-      usePhoneScreen(tester);
+      useScreen(tester, pixels, pixelRatio);
+      // Tests draw shadows as solid edges otherwise.
       debugDisableShadows = false;
       try {
         await tester.pumpWidget(photographed(ProviderScope(
@@ -171,13 +178,21 @@ void main() {
               () => Future<void>.delayed(const Duration(milliseconds: 60)));
           await tester.pump();
         }
-        await saveScreen(tester, 'store_$name', pixelRatio: 3);
+        await saveScreen(tester, 'store_${deviceName}_$name',
+            pixelRatio: pixelRatio);
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 8));
       } finally {
         debugDisableShadows = true;
       }
     });
+  }
+
+  void picture(String name, Widget screen,
+      [Future<void> Function(WidgetTester tester)? steps]) {
+    for (final device in _devices) {
+      pictureOn(device, name, screen, steps);
+    }
   }
 
   group('with a finished survey', () {

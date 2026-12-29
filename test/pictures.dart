@@ -6,9 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A phone with 360 x 780 points, like most Android phones.
-void usePhoneScreen(WidgetTester tester) {
-  tester.view.physicalSize = const Size(1080, 2340);
-  tester.view.devicePixelRatio = 3;
+void usePhoneScreen(WidgetTester tester) =>
+    useScreen(tester, const Size(1080, 2340), 3);
+
+void useScreen(WidgetTester tester, Size pixels, double pixelRatio) {
+  tester.view.physicalSize = pixels;
+  tester.view.devicePixelRatio = pixelRatio;
   addTearDown(tester.view.reset);
 }
 
