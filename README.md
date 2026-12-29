@@ -117,7 +117,7 @@ The content model uses a sealed class (`ExplanationItem`) with two variants: `Ex
 
 ## UI Details
 
-- Material 3 with Inter font, blue-purple accent gradient
+- Material 3 with Inter font, plain blue as the main color
 - Three sections in a bar at the bottom: Maps, Dashboard and Diagnostics. A swipe changes them too. The app opens with the Dashboard
 - `IntrinsicHeight` on all metric tile rows for consistent card heights
 - Mini bar charts auto-scale to the current data range (data-relative, not fixed)

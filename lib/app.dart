@@ -121,21 +121,16 @@ class _AppHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(24, 4, 8, 4),
       child: Row(
         children: [
-          Expanded(
+          const Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
-              child: ShaderMask(
-                shaderCallback: (bounds) => const LinearGradient(
-                  colors: [Color(0xFF0099FF), Color(0xFF7C4DFF)],
-                ).createShader(bounds),
-                child: const Text(
-                  'WiFi Vitals',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    letterSpacing: -0.5,
-                  ),
+              child: Text(
+                'WiFi Vitals',
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF007ACC),
+                  letterSpacing: -0.5,
                 ),
               ),
             ),

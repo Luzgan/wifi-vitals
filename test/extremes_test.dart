@@ -349,6 +349,10 @@ void main() {
     check('diagnostics further down', tab(const DiagnosticsScreen()),
         then: (t) => t.drag(find.byType(ListView), const Offset(0, -2000)));
     check('about', const AboutScreen());
+    check('changelog', const AboutScreen(), then: (t) async {
+      await t.ensureVisible(find.text('What\'s new'));
+      await tap(t, find.text('What\'s new'));
+    });
 
     // The sections with their bar.
     check('app', const MainScreen());

@@ -69,18 +69,13 @@ class _AboutScreenState extends State<AboutScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              ShaderMask(
-                shaderCallback: (bounds) => const LinearGradient(
-                  colors: [Color(0xFF0099FF), Color(0xFF7C4DFF)],
-                ).createShader(bounds),
-                child: const Text(
-                  'WiFi Vitals',
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    letterSpacing: -0.5,
-                  ),
+              const Text(
+                'WiFi Vitals',
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF007ACC),
+                  letterSpacing: -0.5,
                 ),
               ),
               const SizedBox(height: 4),
