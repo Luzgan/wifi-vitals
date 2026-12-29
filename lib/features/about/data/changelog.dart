@@ -15,7 +15,7 @@ const changelog = <ChangelogEntry>[
   ChangelogEntry(
     version: '1.1.1',
     date: '2026-12-29',
-    changes: ['The app name is one plain color'],
+    changes: ['The app name and the icon are plain blue'],
   ),
   ChangelogEntry(
     version: '1.1.0',

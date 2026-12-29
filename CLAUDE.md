@@ -97,7 +97,7 @@ lib/
 
 ## Design Language
 
-- Primary blue: `#0099FF`
+- Primary blue: `#0099FF`. App name, icon and buttons: `#007ACC`, plain, no gradients
 - Purple accent: `#7C4DFF`
 - Dark text: `#1A1A2E`
 - Background: `#F5F5F7`
