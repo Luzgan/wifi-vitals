@@ -13,6 +13,11 @@ class ChangelogEntry {
 /// Newest entry first.
 const changelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.1.1',
+    date: '2026-12-29',
+    changes: ['The app name is one plain color'],
+  ),
+  ChangelogEntry(
     version: '1.1.0',
     date: '2026-12-22',
     changes: [

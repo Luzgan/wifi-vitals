@@ -67,9 +67,7 @@ class _ChangelogEntryWidget extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF0099FF), Color(0xFF7C4DFF)],
-                ),
+                color: const Color(0xFF007ACC),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
