@@ -6,9 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A phone with 360 x 780 points, like most Android phones.
-void usePhoneScreen(WidgetTester tester) {
-  tester.view.physicalSize = const Size(1080, 2340);
-  tester.view.devicePixelRatio = 3;
+void usePhoneScreen(WidgetTester tester) =>
+    useScreen(tester, const Size(1080, 2340), 3);
+
+void useScreen(WidgetTester tester, Size pixels, double pixelRatio) {
+  tester.view.physicalSize = pixels;
+  tester.view.devicePixelRatio = pixelRatio;
   addTearDown(tester.view.reset);
 }
 
@@ -53,11 +56,12 @@ Future<void> savePicture(ui.Image image, String name) async {
 Widget photographed(Widget child) =>
     RepaintBoundary(key: const ValueKey('photo'), child: child);
 
-Future<void> saveScreen(WidgetTester tester, String name) async {
+Future<void> saveScreen(WidgetTester tester, String name,
+    {double pixelRatio = 2}) async {
   final boundary = tester.renderObject<RenderRepaintBoundary>(
       find.byKey(const ValueKey('photo')));
   await tester.runAsync(() async {
-    final image = await boundary.toImage(pixelRatio: 2);
+    final image = await boundary.toImage(pixelRatio: pixelRatio);
     await savePicture(image, name);
     image.dispose();
   });

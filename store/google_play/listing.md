@@ -1,10 +1,10 @@
 # Google Play Store Listing
 
 ## Title (30 char max)
-WiFi Vitals - Signal Analyzer
+WiFi Vitals
 
 ## Short Description (80 char max)
-Real-time WiFi signal analyzer with indoor heatmap survey and network diagnostics
+See how good your WiFi is in every room, and what the numbers mean.
 
 ## Full Description (4000 char max)
 
@@ -21,6 +21,7 @@ A MAP OF YOUR HOME
 - Add your rooms once, on as many floors as you have
 - Go from room to room, tap where you stand and wait 6 seconds
 - Measure as many spots in a room as you like
+- Mark where your router stands
 - Colors show where the signal is strong, weak or missing
 - Where nothing was measured the colors fade, so you see what's still open
 - Measure again any time, for example after you moved the router
