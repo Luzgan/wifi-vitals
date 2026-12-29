@@ -53,11 +53,12 @@ Future<void> savePicture(ui.Image image, String name) async {
 Widget photographed(Widget child) =>
     RepaintBoundary(key: const ValueKey('photo'), child: child);
 
-Future<void> saveScreen(WidgetTester tester, String name) async {
+Future<void> saveScreen(WidgetTester tester, String name,
+    {double pixelRatio = 2}) async {
   final boundary = tester.renderObject<RenderRepaintBoundary>(
       find.byKey(const ValueKey('photo')));
   await tester.runAsync(() async {
-    final image = await boundary.toImage(pixelRatio: 2);
+    final image = await boundary.toImage(pixelRatio: pixelRatio);
     await savePicture(image, name);
     image.dispose();
   });
