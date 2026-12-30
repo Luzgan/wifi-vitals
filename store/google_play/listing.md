@@ -4,7 +4,7 @@
 WiFi Vitals
 
 ## Short Description (80 char max)
-See how good your WiFi is in every room, and what the numbers mean.
+Find the WiFi dead zones in your home with a signal map of every room.
 
 ## Full Description (4000 char max)
 
